@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Info, Loader2, MapPin, Search, X } from 'lucide-react';
 import FormField, { INPUT_CLASS } from '@/components/common/FormField';
 import ModalShell from '@/components/common/ModalShell';
+import type { CalendarRules } from '@/lib/calendarRules';
 import { formatCurrency } from '@/lib/format';
 import { getBookableSlots, getDatesWithFreeSlots, type BookableSlot } from '@/lib/matchSlots';
 import { createMatch, MatchServiceError } from '@/services/matchService';
@@ -10,6 +11,7 @@ import type { Court, Match } from '@/types/futgiro';
 type CreateMatchModalProps = {
   courts: Court[];
   matches: Match[];
+  rules: CalendarRules;
   // The signed-in account: becomes the organizer and decides whether the court owner must approve.
   userId: string;
   organizerName: string;
@@ -45,6 +47,7 @@ const getTodayParts = () => {
 export default function CreateMatchModal({
   courts,
   matches,
+  rules,
   userId,
   organizerName,
   onClose,
@@ -77,8 +80,8 @@ export default function CreateMatchModal({
     [selectedCourt, matches, view],
   );
   const bookableSlots = useMemo(
-    () => (selectedCourt && date ? getBookableSlots([selectedCourt], matches, date, Date.now()) : []),
-    [selectedCourt, matches, date],
+    () => (selectedCourt && date ? getBookableSlots([selectedCourt], matches, date, Date.now(), rules) : []),
+    [selectedCourt, matches, date, rules],
   );
   const selectedSlot: BookableSlot | undefined = bookableSlots.find((slot) => slot.key === slotKey);
 

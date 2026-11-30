@@ -21,6 +21,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useCourts } from '@/hooks/useCourts';
 import { useAppMode, type AppMode } from '@/hooks/useAppMode';
 import { useInvitations } from '@/hooks/useInvitations';
+import { useCalendarRules } from '@/hooks/useCalendarRules';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useJoinRequests } from '@/hooks/useJoinRequests';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
@@ -32,6 +33,7 @@ import MatchesPage from '@/pages/MatchesPage';
 import ProfilePage from '@/pages/ProfilePage';
 import SchedulePage from '@/pages/SchedulePage';
 import StatsPage from '@/pages/StatsPage';
+import { runScheduledTasks } from '@/services/calendarRulesService';
 import { AuthServiceError, setAvailability } from '@/services/authService';
 import type { Court, ManageRole, Match } from '@/types/futgiro';
 
@@ -88,6 +90,19 @@ function App() {
     refresh: refreshMatches,
   } = useMatches();
   useRealtimeRefresh(refreshMatches);
+  const { rules, holidays, reload: reloadRules } = useCalendarRules();
+
+  // Creates the coming weeks of fixed bookings and asks court owners about upcoming holidays.
+  useEffect(() => {
+    if (!userId || !isEmailConfirmed) return;
+    const run = () =>
+      void runScheduledTasks().then((created) => {
+        if (created > 0) void refreshMatches();
+      });
+    run();
+    const timer = window.setInterval(run, 60 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [userId, isEmailConfirmed, refreshMatches]);
 
   const showToast = useCallback((message: string) => setToast({ id: Date.now(), message }), []);
   const dismissToast = useCallback(() => setToast(null), []);
@@ -376,6 +391,8 @@ function App() {
               courtsLoading={courtsLoading}
               courtsError={courtsError}
               matches={visibleMatches}
+              slotMatches={matches}
+              rules={rules}
               matchesLoading={matchesLoading}
               matchesError={matchesError}
               onRetryMatches={() => void reloadMatches()}
@@ -411,6 +428,13 @@ function App() {
               onManageMatch={(match) => setMatchDialog({ kind: 'manage', matchId: match.id })}
               onManageSlots={(court) => setCourtDialog({ kind: 'slots', courtId: court.id })}
               onCreateCourt={openCreateCourt}
+              holidays={holidays}
+              rules={rules}
+              onRulesChanged={() => {
+                void reloadCourts();
+                void reloadMatches();
+                void reloadRules();
+              }}
               onBookingDecided={(approved) => {
                 showToast(approved ? 'Horário aprovado. O organizador foi avisado.' : 'Horário recusado. O organizador foi avisado.');
                 void reloadMatches();
@@ -428,6 +452,7 @@ function App() {
         <CreateMatchModal
           courts={courts}
           matches={matches}
+          rules={rules}
           userId={userId ?? ''}
           organizerName={profile ? publicName(profile) : ''}
           onClose={closeMatchDialog}

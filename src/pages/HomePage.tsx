@@ -1,4 +1,5 @@
 import { ArrowRight, Loader2, Plus } from 'lucide-react';
+import type { CalendarRules } from '@/lib/calendarRules';
 import CourtCard from '@/components/home/CourtCard';
 import HeroBanner from '@/components/home/HeroBanner';
 import MatchCard from '@/components/home/MatchCard';
@@ -11,6 +12,9 @@ type HomePageProps = {
   courtsLoading: boolean;
   courtsError: string | null;
   matches: Match[];
+  // All matches (even ones hidden from the lists) so booked times show as busy on the court cards.
+  slotMatches?: Match[];
+  rules: CalendarRules;
   matchesLoading: boolean;
   matchesError: string | null;
   onRetryMatches: () => void;
@@ -30,6 +34,8 @@ export default function HomePage({
   courtsLoading,
   courtsError,
   matches: allMatches,
+  slotMatches,
+  rules,
   matchesLoading,
   matchesError,
   onRetryMatches,
@@ -147,6 +153,8 @@ export default function HomePage({
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {courts.map((court) => (
               <CourtCard
+                matches={slotMatches ?? allMatches}
+                rules={rules}
                 key={court.id}
                 court={court}
                 canManage={canManageCourt(court)}

@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { BellRing, CalendarPlus, Check, ChevronLeft, ChevronRight, Loader2, Settings2, X } from 'lucide-react';
 import { WEEKDAY_NAMES, WEEKDAY_SHORT_NAMES, formatTime, getMatchPricing } from '@/lib/format';
+import CourtRulesPanel from '@/components/court/CourtRulesPanel';
+import type { CalendarRules } from '@/lib/calendarRules';
 import { decideBooking, MatchServiceError } from '@/services/matchService';
 import { buildStartsAt, getWeekdayOfDate } from '@/lib/matchSlots';
-import type { Court, Match } from '@/types/futgiro';
+import type { Court, Holiday, Match } from '@/types/futgiro';
 
 type SchedulePageProps = {
   userId: string | null;
@@ -16,6 +18,9 @@ type SchedulePageProps = {
   onManageSlots: (court: Court) => void;
   onCreateCourt: () => void;
   onBookingDecided: (approved: boolean) => void;
+  holidays: Holiday[];
+  rules: CalendarRules;
+  onRulesChanged: () => void;
 };
 
 type SlotStatus = 'pending' | 'vacant' | 'booked' | 'live' | 'done' | 'noShow' | 'missed';
@@ -91,6 +96,9 @@ export default function SchedulePage({
   onManageSlots,
   onCreateCourt,
   onBookingDecided,
+  holidays,
+  rules,
+  onRulesChanged,
 }: SchedulePageProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -307,6 +315,8 @@ export default function SchedulePage({
         ))}
       </dl>
 
+      {court && <CourtRulesPanel court={court} holidays={holidays} rules={rules} onChanged={onRulesChanged} />}
+
       <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-navy-100 sm:p-6" aria-label="Horários do dia">
         <div className="flex items-center justify-between gap-3">
           <button
@@ -411,7 +421,7 @@ export default function SchedulePage({
                         {match.modality} · {match.players.length}/{match.totalSpots} jogadores
                       </p>
                       <p className="text-xs text-navy-500">
-                        Organizada por {match.organizer} · {match.isPublic ? 'Pública' : 'Somente com convite'}
+                        {match.recurringId && 'Horário fixo · '}Organizada por {match.organizer} · {match.isPublic ? 'Pública' : 'Somente com convite'}
                         {pricing && ` · ${paid} de ${match.players.filter((player) => !player.isExempt).length} pagaram`}
                       </p>
                     </>
