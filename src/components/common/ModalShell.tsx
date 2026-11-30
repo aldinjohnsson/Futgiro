@@ -3,13 +3,15 @@ import { useEffect, type ReactNode } from 'react';
 type ModalShellProps = {
   titleId: string;
   onClose: () => void;
+  // Forms set this so a click outside, or Esc (also pressed inside date pickers), never throws away typed data.
+  persistent?: boolean;
   children: ReactNode;
 };
 
-export default function ModalShell({ titleId, onClose, children }: ModalShellProps) {
+export default function ModalShell({ titleId, onClose, persistent = false, children }: ModalShellProps) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !persistent) onClose();
     };
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -18,12 +20,12 @@ export default function ModalShell({ titleId, onClose, children }: ModalShellPro
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
+  }, [onClose, persistent]);
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-navy-900/60 backdrop-blur-sm animate-fade-in sm:items-center sm:p-6"
-      onClick={onClose}
+      onClick={persistent ? undefined : onClose}
     >
       <div
         role="dialog"

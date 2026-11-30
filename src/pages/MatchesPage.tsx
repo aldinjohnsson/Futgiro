@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import MatchCard from '@/components/home/MatchCard';
-import { findCourt } from '@/lib/format';
+import { findCourt, isMatchUpcoming } from '@/lib/format';
 import type { Court, Match } from '@/types/futgiro';
 
 type MatchesPageProps = {
@@ -15,8 +15,9 @@ type MatchesPageProps = {
 
 const ALL_MODALITIES = 'Todas';
 
-export default function MatchesPage({ courts, matches, isLoading, error, onRetry, onOpenMatch }: MatchesPageProps) {
+export default function MatchesPage({ courts, matches: allMatches, isLoading, error, onRetry, onOpenMatch }: MatchesPageProps) {
   const [modality, setModality] = useState(ALL_MODALITIES);
+  const matches = allMatches.filter((match) => isMatchUpcoming(match));
 
   const modalities = [ALL_MODALITIES, ...Array.from(new Set(matches.map((match) => match.modality)))];
   const visibleMatches = modality === ALL_MODALITIES ? matches : matches.filter((match) => match.modality === modality);

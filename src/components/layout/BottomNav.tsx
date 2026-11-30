@@ -1,18 +1,19 @@
-import { NAV_ITEMS, type SectionId } from '@/components/layout/navItems';
+import { type NavItem, type SectionId } from '@/components/layout/navItems';
 
 type BottomNavProps = {
+  items: NavItem[];
   active: SectionId;
   onChange: (section: SectionId) => void;
 };
 
-export default function BottomNav({ active, onChange }: BottomNavProps) {
+export default function BottomNav({ items, active, onChange }: BottomNavProps) {
   return (
     <nav
       aria-label="Navegação principal"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-navy-100 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
     >
-      <ul className="mx-auto grid max-w-md grid-cols-4">
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+      <ul className={`mx-auto grid max-w-md ${items.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
+        {items.map(({ id, label, icon: Icon }) => {
           const isActive = id === active;
           return (
             <li key={id}>

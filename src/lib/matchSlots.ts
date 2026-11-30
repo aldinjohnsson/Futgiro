@@ -23,7 +23,9 @@ export function getBookableSlots(courts: Court[], matches: Match[], date: string
   if (!date) return [];
   const weekday = getWeekdayOfDate(date);
   const bookedTimes = new Set(
-    matches.map((match) => `${match.courtId}|${new Date(match.startsAt).getTime()}`),
+    matches
+      .filter((match) => match.bookingStatus !== 'rejected')
+      .map((match) => `${match.courtId}|${new Date(match.startsAt).getTime()}`),
   );
 
   const slots: BookableSlot[] = [];
@@ -46,4 +48,16 @@ export function getBookableSlots(courts: Court[], matches: Match[], date: string
   }
 
   return slots.sort((a, b) => a.time.localeCompare(b.time) || a.courtName.localeCompare(b.courtName));
+}
+
+// Days (yyyy-mm-dd) of a month on which the court still has at least one free future slot.
+export function getDatesWithFreeSlots(court: Court, matches: Match[], year: number, month: number, now: number) {
+  const result = new Map<string, number>();
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const free = getBookableSlots([court], matches, date, now).length;
+    if (free > 0) result.set(date, free);
+  }
+  return result;
 }

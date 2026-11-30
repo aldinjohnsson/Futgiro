@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { AuthContext } from '@/contexts/authContextValue';
-import { fetchProfile, signOut as signOutAccount } from '@/services/authService';
+import { fetchProfile, signOut as signOutAccount, uploadPendingAvatar } from '@/services/authService';
 import type { AccountProfile } from '@/types/futgiro';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -16,16 +16,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      setProfile(await fetchProfile(userId));
+      let loaded = await fetchProfile(userId);
+      if (loaded && !loaded.avatarUrl) {
+        const avatarUrl = await uploadPendingAvatar(userId);
+        if (avatarUrl) loaded = { ...loaded, avatarUrl };
+      }
+      setProfile(loaded);
     } catch {
       setProfile(null);
     }
   }, []);
 
-  const refreshProfile = useCallback(
-    () => loadProfile(session?.user.id),
-    [loadProfile, session?.user.id],
-  );
+  // Reads the live session instead of the one captured in the closure, so it works right after sign-up.
+  const refreshProfile = useCallback(async () => {
+    const { data } = await supabase.auth.getSession();
+    await loadProfile(data.session?.user.id);
+  }, [loadProfile]);
 
   useEffect(() => {
     let isActive = true;

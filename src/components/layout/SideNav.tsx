@@ -1,21 +1,22 @@
 import { Plus } from 'lucide-react';
 import Logo from '@/components/layout/Logo';
-import { NAV_ITEMS, type SectionId } from '@/components/layout/navItems';
+import { type NavItem, type SectionId } from '@/components/layout/navItems';
 
 type SideNavProps = {
+  items: NavItem[];
   active: SectionId;
   onChange: (section: SectionId) => void;
   onCreateMatch: () => void;
 };
 
-export default function SideNav({ active, onChange, onCreateMatch }: SideNavProps) {
+export default function SideNav({ items, active, onChange, onCreateMatch }: SideNavProps) {
   return (
     <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col bg-navy-900 p-6 lg:flex">
       <Logo inverted showSlogan className="mb-10" />
 
       <nav aria-label="Navegação principal">
         <ul className="flex flex-col gap-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          {items.map(({ id, label, icon: Icon }) => {
             const isActive = id === active;
             return (
               <li key={id}>

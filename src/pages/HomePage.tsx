@@ -3,7 +3,7 @@ import CourtCard from '@/components/home/CourtCard';
 import HeroBanner from '@/components/home/HeroBanner';
 import MatchCard from '@/components/home/MatchCard';
 import QuickActions, { type ShortcutId } from '@/components/home/QuickActions';
-import { findCourt } from '@/lib/format';
+import { findCourt, isMatchUpcoming } from '@/lib/format';
 import type { Court, Match } from '@/types/futgiro';
 
 type HomePageProps = {
@@ -29,7 +29,7 @@ export default function HomePage({
   courts,
   courtsLoading,
   courtsError,
-  matches,
+  matches: allMatches,
   matchesLoading,
   matchesError,
   onRetryMatches,
@@ -43,6 +43,8 @@ export default function HomePage({
   onManageSlots,
   canManageCourt,
 }: HomePageProps) {
+  const matches = allMatches.filter((match) => isMatchUpcoming(match));
+
   return (
     <div className="flex flex-col gap-8 lg:gap-10">
       <HeroBanner onSearchMatches={onSearchMatches} />

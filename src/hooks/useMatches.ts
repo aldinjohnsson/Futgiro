@@ -19,9 +19,19 @@ export function useMatches() {
     }
   }, []);
 
+  // Background refresh: updates the list without showing the loading state.
+  const refresh = useCallback(async () => {
+    try {
+      setMatches(await fetchMatches());
+      setError(null);
+    } catch {
+      // Keeps the list on screen; the next refresh tries again.
+    }
+  }, []);
+
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  return { matches, isLoading, error, reload };
+  return { matches, isLoading, error, reload, refresh };
 }

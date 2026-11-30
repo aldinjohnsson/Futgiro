@@ -175,7 +175,7 @@ export default function CourtFormModal({ court, onClose, onSaved }: CourtFormMod
   };
 
   return (
-    <ModalShell titleId={titleId} onClose={onClose}>
+    <ModalShell titleId={titleId} onClose={onClose} persistent>
       <div className="flex items-center justify-between gap-4 border-b border-navy-100 p-5 sm:p-6">
         <div>
           <h2 id={titleId} className="text-xl font-extrabold text-navy-900">

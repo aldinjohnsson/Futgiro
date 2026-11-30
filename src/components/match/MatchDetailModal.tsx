@@ -1,27 +1,51 @@
 import type { ReactNode } from 'react';
-import { CalendarDays, Clock, MapPin, Settings2, Users, X } from 'lucide-react';
+import { CalendarDays, Clock, Globe, Lock, MapPin, Settings2, Users, X } from 'lucide-react';
 import ModalShell from '@/components/common/ModalShell';
+import JoinMatchSection from '@/components/match/JoinMatchSection';
 import PaymentArea from '@/components/match/PaymentArea';
 import {
   formatDayMonth,
   formatTime,
   formatWeekday,
-  getAvailableGoalkeeperSpots,
   getAvailableSpots,
 } from '@/lib/format';
-import type { Court, Match } from '@/types/futgiro';
+import type { Court, ManageRole, Match, MyJoinRequest } from '@/types/futgiro';
+
+const MANAGE_LABELS: Record<ManageRole, string> = {
+  owner: 'Gerenciar partida',
+  courtOwner: 'Ver pagamentos',
+  participant: 'Ver jogadores e times',
+};
 
 type MatchDetailModalProps = {
   match: Match;
   court: Court;
   onClose: () => void;
   onManage: () => void;
-  canManage: boolean;
+  // What the person may open from here; null when nothing (a visitor).
+  manageRole: ManageRole | null;
+  canJoin: boolean;
+  viewerId: string | null;
+  isEmailConfirmed: boolean;
+  myRequest: MyJoinRequest | undefined;
+  onLoginRequired: () => void;
+  onRequested: () => void;
 };
 
-export default function MatchDetailModal({ match, court, onClose, onManage, canManage }: MatchDetailModalProps) {
+export default function MatchDetailModal({
+  match,
+  court,
+  onClose,
+  onManage,
+  manageRole,
+  canJoin,
+  viewerId,
+  isEmailConfirmed,
+  myRequest,
+  onLoginRequired,
+  onRequested,
+}: MatchDetailModalProps) {
   const availableSpots = getAvailableSpots(match);
-  const availableGoalkeepers = getAvailableGoalkeeperSpots(match);
 
   return (
     <ModalShell titleId="match-detail-title" onClose={onClose}>
@@ -39,6 +63,14 @@ export default function MatchDetailModal({ match, court, onClose, onManage, canM
         <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6">
           <span className="rounded-full bg-pitch-400 px-3 py-1 text-xs font-extrabold text-navy-900">
             {match.modality}
+          </span>
+          <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-white/95 px-3 py-1 text-xs font-extrabold text-navy-900">
+            {match.isPublic ? (
+              <Globe className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <Lock className="h-3 w-3" aria-hidden="true" />
+            )}
+            {match.isPublic ? 'Pública' : 'Somente com convite'}
           </span>
           <h2 id="match-detail-title" className="mt-2 text-2xl font-extrabold text-white">
             {court.name}
@@ -59,22 +91,44 @@ export default function MatchDetailModal({ match, court, onClose, onManage, canM
           </InfoRow>
           <InfoRow icon={Users} label="Vagas">
             {availableSpots} de {match.totalSpots} disponíveis
-            {match.goalkeeperSpots > 0 && ` · ${availableGoalkeepers} de ${match.goalkeeperSpots} goleiro(s)`}
+            
           </InfoRow>
         </dl>
 
+        {match.bookingStatus === 'pending' && (
+          <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-100">
+            Aguardando aprovação da quadra. O horário só é confirmado quando o dono da quadra aprovar.
+          </p>
+        )}
+        {match.bookingStatus === 'rejected' && (
+          <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 ring-1 ring-red-100">
+            A quadra recusou este horário.{match.bookingReason ? ` Motivo: ${match.bookingReason}` : ''}
+          </p>
+        )}
+
         <PaymentArea match={match} />
+
+        <JoinMatchSection
+          match={match}
+          viewerId={viewerId}
+          isEmailConfirmed={isEmailConfirmed}
+          myRequest={myRequest}
+          canManage={manageRole === 'owner'}
+          canJoin={canJoin}
+          onLoginRequired={onLoginRequired}
+          onRequested={onRequested}
+        />
 
         <div className="flex flex-col gap-3 border-t border-navy-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-navy-500">Organizado por {match.organizer}.</p>
-          {canManage && (
+          {manageRole && (
             <button
               type="button"
               onClick={onManage}
               className="flex items-center justify-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-navy-700"
             >
               <Settings2 className="h-4 w-4" aria-hidden="true" />
-              Gerenciar partida
+              {MANAGE_LABELS[manageRole]}
             </button>
           )}
         </div>

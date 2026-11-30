@@ -2,8 +2,12 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Loader2, X } from 'lucide-react';
 import FormField, { INPUT_CLASS } from '@/components/common/FormField';
 import ModalShell from '@/components/common/ModalShell';
+import PhotoPicker from '@/components/common/PhotoPicker';
+import ProfileFields from '@/components/profile/ProfileFields';
 import { useAuth } from '@/hooks/useAuth';
+import { EMPTY_PROFILE_DETAILS, validateProfileDetails } from '@/lib/profileOptions';
 import { AuthServiceError, signIn, signUp } from '@/services/authService';
+import type { ProfileDetails } from '@/types/futgiro';
 
 type AuthMode = 'signin' | 'signup';
 
@@ -13,7 +17,6 @@ type AuthModalProps = {
 };
 
 type FormValues = {
-  fullName: string;
   email: string;
   password: string;
   isPlayer: boolean;
@@ -21,7 +24,6 @@ type FormValues = {
 };
 
 const INITIAL_VALUES: FormValues = {
-  fullName: '',
   email: '',
   password: '',
   isPlayer: true,
@@ -30,12 +32,14 @@ const INITIAL_VALUES: FormValues = {
 
 const GENERIC_ERROR = 'Algo deu errado. Tente novamente.';
 
-const validate = (mode: AuthMode, values: FormValues): string | null => {
+const validate = (mode: AuthMode, values: FormValues, details: ProfileDetails, hasPhoto: boolean): string | null => {
   if (!values.email.includes('@')) return 'Informe um e-mail válido.';
   if (values.password.length < 8) return 'A senha precisa ter pelo menos 8 caracteres.';
   if (mode === 'signup') {
-    if (values.fullName.trim().length < 2) return 'Informe seu nome.';
+    if (!hasPhoto) return 'Adicione uma foto de perfil para criar a conta.';
     if (!values.isPlayer && !values.isCourtOwner) return 'Escolha pelo menos um perfil.';
+    const detailsError = validateProfileDetails(details, values.isPlayer);
+    if (detailsError) return detailsError;
   }
   return null;
 };
@@ -44,7 +48,10 @@ export default function AuthModal({ onClose, initialMode = 'signin' }: AuthModal
   const { refreshProfile } = useAuth();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [values, setValues] = useState<FormValues>(INITIAL_VALUES);
+  const [details, setDetails] = useState<ProfileDetails>(EMPTY_PROFILE_DETAILS);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [avatar, setAvatar] = useState<Blob | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const titleId = 'auth-modal-title';
 
@@ -59,11 +66,12 @@ export default function AuthModal({ onClose, initialMode = 'signin' }: AuthModal
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setError(null);
+    setNotice(null);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const validationError = validate(mode, values);
+    const validationError = validate(mode, values, details, avatar !== null);
     if (validationError) {
       setError(validationError);
       return;
@@ -71,18 +79,28 @@ export default function AuthModal({ onClose, initialMode = 'signin' }: AuthModal
 
     setIsSaving(true);
     setError(null);
+    setNotice(null);
     try {
       const email = values.email.trim();
       if (mode === 'signin') {
         await signIn(email, values.password);
       } else {
-        await signUp({
+        if (!avatar) return;
+        const { signedIn } = await signUp({
+          avatar,
           email,
           password: values.password,
-          fullName: values.fullName.trim(),
+          details,
           isPlayer: values.isPlayer,
           isCourtOwner: values.isCourtOwner,
         });
+        if (!signedIn) {
+          setMode('signin');
+          setNotice('Conta criada! Enviamos um link de confirmação para o seu e-mail. Depois de confirmar, é só entrar.');
+          setValues((current) => ({ ...current, password: '' }));
+          setIsSaving(false);
+          return;
+        }
       }
       await refreshProfile();
       onClose();
@@ -94,8 +112,39 @@ export default function AuthModal({ onClose, initialMode = 'signin' }: AuthModal
 
   const isSignup = mode === 'signup';
 
+  const accessFields = (
+    <>
+      <FormField label="E-mail" htmlFor="auth-email">
+        <input
+          id="auth-email"
+          type="email"
+          className={INPUT_CLASS}
+          value={values.email}
+          onChange={updateField('email')}
+          placeholder="voce@exemplo.com"
+          autoComplete="email"
+        />
+      </FormField>
+
+      <FormField
+        label="Senha"
+        htmlFor="auth-password"
+        hint={isSignup ? 'Use pelo menos 8 caracteres, com letras e números.' : undefined}
+      >
+        <input
+          id="auth-password"
+          type="password"
+          className={INPUT_CLASS}
+          value={values.password}
+          onChange={updateField('password')}
+          autoComplete={isSignup ? 'new-password' : 'current-password'}
+        />
+      </FormField>
+    </>
+  );
+
   return (
-    <ModalShell titleId={titleId} onClose={onClose}>
+    <ModalShell titleId={titleId} onClose={onClose} persistent>
       <div className="flex items-start justify-between gap-4 border-b border-navy-100 p-5 sm:p-6">
         <div>
           <h2 id={titleId} className="text-xl font-extrabold text-navy-900">
@@ -134,41 +183,11 @@ export default function AuthModal({ onClose, initialMode = 'signin' }: AuthModal
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5 overflow-y-auto p-5 sm:p-6" noValidate>
         {isSignup && (
-          <FormField label="Seu nome" htmlFor="auth-name">
-            <input
-              id="auth-name"
-              className={INPUT_CLASS}
-              value={values.fullName}
-              onChange={updateField('fullName')}
-              placeholder="Como os jogadores vão te reconhecer"
-              maxLength={80}
-              autoComplete="name"
-            />
-          </FormField>
+          <fieldset className="flex flex-col gap-3">
+            <legend className="mb-2 text-sm font-bold text-navy-800">Foto de perfil (obrigatória)</legend>
+            <PhotoPicker onChange={setAvatar} disabled={isSaving} />
+          </fieldset>
         )}
-
-        <FormField label="E-mail" htmlFor="auth-email">
-          <input
-            id="auth-email"
-            type="email"
-            className={INPUT_CLASS}
-            value={values.email}
-            onChange={updateField('email')}
-            placeholder="voce@exemplo.com"
-            autoComplete="email"
-          />
-        </FormField>
-
-        <FormField label="Senha" htmlFor="auth-password" hint={isSignup ? 'Use pelo menos 8 caracteres, com letras e números.' : undefined}>
-          <input
-            id="auth-password"
-            type="password"
-            className={INPUT_CLASS}
-            value={values.password}
-            onChange={updateField('password')}
-            autoComplete={isSignup ? 'new-password' : 'current-password'}
-          />
-        </FormField>
 
         {isSignup && (
           <fieldset className="flex flex-col gap-3">
@@ -187,6 +206,29 @@ export default function AuthModal({ onClose, initialMode = 'signin' }: AuthModal
             />
             <p className="text-xs text-navy-500">Você pode ter os dois perfis ao mesmo tempo.</p>
           </fieldset>
+        )}
+
+        {isSignup ? (
+          <ProfileFields
+            idPrefix="signup"
+            values={details}
+            onChange={(patch) => setDetails((current) => ({ ...current, ...patch }))}
+            showPlayerFields={values.isPlayer}
+            disabled={isSaving}
+          >
+            <fieldset className="flex flex-col gap-4">
+              <legend className="mb-2 text-sm font-bold text-navy-800">Acesso</legend>
+              {accessFields}
+            </fieldset>
+          </ProfileFields>
+        ) : (
+          accessFields
+        )}
+
+        {notice && (
+          <p role="status" className="rounded-xl bg-pitch-50 px-4 py-3 text-sm font-semibold text-pitch-800 ring-1 ring-pitch-200">
+            {notice}
+          </p>
         )}
 
         {error && (

@@ -1,13 +1,15 @@
 import { supabase } from '@/lib/supabase';
-import type { Match, MatchPlayer } from '@/types/futgiro';
+import type { BookingStatus, Match, MatchPlayer, PlayerPosition } from '@/types/futgiro';
 
 const MATCH_COLUMNS =
-  'id, owner_id, court_id, modality, starts_at, total_spots, goalkeeper_spots, requires_payment, price_normal, organizer_name, payment_released_at, match_players(id, player_name, is_goalkeeper, is_exempt, team_number, is_paid)';
+  'id, owner_id, court_id, modality, starts_at, total_spots, goalkeeper_spots, requires_payment, price_normal, organizer_name, payment_released_at, is_public, booking_status, booking_reason, match_players(id, user_id, player_name, is_goalkeeper, position, is_exempt, team_number, is_paid)';
 
 type PlayerRow = {
   id: string;
+  user_id: string | null;
   player_name: string;
   is_goalkeeper: boolean;
+  position: PlayerPosition | null;
   is_exempt: boolean;
   team_number: number | null;
   is_paid: boolean;
@@ -25,6 +27,9 @@ type MatchRow = {
   price_normal: number | string | null;
   organizer_name: string;
   payment_released_at: string | null;
+  is_public: boolean;
+  booking_status: BookingStatus;
+  booking_reason: string | null;
   match_players: PlayerRow[];
 };
 
@@ -33,9 +38,9 @@ export type MatchInput = {
   modality: string;
   startsAt: string;
   totalSpots: number;
-  goalkeeperSpots: number;
   priceTotal: number | null;
   organizerName: string;
+  isPublic: boolean;
 };
 
 export class MatchServiceError extends Error {}
@@ -44,8 +49,10 @@ const toNumberOrNull = (value: number | string | null) => (value === null ? null
 
 const mapPlayer = (row: PlayerRow): MatchPlayer => ({
   id: row.id,
+  userId: row.user_id,
   name: row.player_name,
   isGoalkeeper: row.is_goalkeeper,
+  position: row.position,
   isExempt: row.is_exempt,
   teamNumber: row.team_number,
   isPaid: row.is_paid,
@@ -63,6 +70,9 @@ const mapMatch = (row: MatchRow): Match => ({
   priceTotal: toNumberOrNull(row.price_normal),
   organizer: row.organizer_name,
   paymentReleased: row.payment_released_at !== null,
+  isPublic: row.is_public,
+  bookingStatus: row.booking_status,
+  bookingReason: row.booking_reason,
   players: row.match_players.map(mapPlayer).sort((a, b) => a.name.localeCompare(b.name)),
 });
 
@@ -82,21 +92,62 @@ export async function fetchMatches(): Promise<Match[]> {
   return (data as MatchRow[]).map(mapMatch);
 }
 
-export async function createMatch(input: MatchInput): Promise<void> {
-  const { error } = await supabase.from('matches').insert({
+// Returns the id of the new match. On someone else's court it starts as pending until the court owner approves.
+export async function createMatch(input: MatchInput): Promise<string> {
+  const { data, error } = await supabase
+    .from('matches')
+    .insert({
     court_id: input.courtId,
     modality: input.modality,
     starts_at: input.startsAt,
     total_spots: input.totalSpots,
-    goalkeeper_spots: input.goalkeeperSpots,
+    // The number of goalkeepers is decided at game time, so any player may be one.
+    goalkeeper_spots: input.totalSpots,
     requires_payment: input.priceTotal !== null,
     price_normal: input.priceTotal,
     organizer_name: input.organizerName,
-  });
+    is_public: input.isPublic,
+  })
+    .select('id')
+    .single();
   if (error?.code === UNIQUE_VIOLATION_CODE) {
     throw new MatchServiceError('Este horário acabou de ser reservado. Escolha outro horário.');
   }
-  if (error) throw new MatchServiceError('Não foi possível criar a partida.');
+  if (error || !data) throw toServiceError(error?.code, error?.message ?? '', 'Não foi possível criar a partida.');
+  return (data as { id: string }).id;
+}
+
+// Court owner answers a booking request.
+export async function decideBooking(matchId: string, approve: boolean, reason?: string): Promise<void> {
+  const { error } = await supabase.rpc('decide_booking', {
+    p_match_id: matchId,
+    p_approve: approve,
+    p_reason: reason?.trim() || null,
+  });
+  if (error) throw toServiceError(error.code, error.message, 'Não foi possível responder ao pedido. Tente novamente.');
+}
+
+// Court owner (or match owner) reminds a player who has not paid.
+export async function chargePlayer(matchPlayerId: string): Promise<void> {
+  const { error } = await supabase.rpc('charge_player', { p_match_player_id: matchPlayerId });
+  if (error) throw toServiceError(error.code, error.message, 'Não foi possível cobrar o jogador. Tente novamente.');
+}
+
+// Deletes the match. Its players and invitations go with it, and the time is free again.
+export async function deleteMatch(matchId: string): Promise<void> {
+  const { data, error } = await supabase.from('matches').delete().eq('id', matchId).select('id');
+  if (error) throw new MatchServiceError('Não foi possível apagar a partida. Tente novamente.');
+  // A permission rule can hide the row instead of failing, so an empty answer means nothing was deleted.
+  if (!data || data.length === 0) {
+    throw new MatchServiceError('Você não tem permissão para apagar esta partida, ou ela já foi apagada.');
+  }
+}
+
+export async function setMatchPublic(matchId: string, isPublic: boolean): Promise<void> {
+  const { data, error } = await supabase.from('matches').update({ is_public: isPublic }).eq('id', matchId).select('id');
+  if (error || !data || data.length === 0) {
+    throw new MatchServiceError('Não foi possível alterar a visibilidade da partida.');
+  }
 }
 
 export async function setPaymentReleased(matchId: string, released: boolean): Promise<void> {
@@ -110,13 +161,25 @@ export async function setPaymentReleased(matchId: string, released: boolean): Pr
 export async function addMatchPlayer(
   matchId: string,
   name: string,
-  isGoalkeeper: boolean,
+  position: PlayerPosition,
   isExempt: boolean,
 ): Promise<void> {
+  const { error } = await supabase.from('match_players').insert({
+    match_id: matchId,
+    player_name: name,
+    position,
+    is_goalkeeper: position === 'goalkeeper',
+    is_exempt: isExempt && position !== 'goalkeeper',
+  });
+  if (error) throw toServiceError(error.code, error.message, 'Não foi possível adicionar o jogador.');
+}
+
+export async function setPlayerPosition(playerId: string, position: PlayerPosition): Promise<void> {
   const { error } = await supabase
     .from('match_players')
-    .insert({ match_id: matchId, player_name: name, is_goalkeeper: isGoalkeeper, is_exempt: isExempt });
-  if (error) throw toServiceError(error.code, error.message, 'Não foi possível adicionar o jogador.');
+    .update({ position, is_goalkeeper: position === 'goalkeeper' })
+    .eq('id', playerId);
+  if (error) throw toServiceError(error.code, error.message, 'Não foi possível mudar a posição do jogador.');
 }
 
 export async function setPlayerExempt(playerId: string, isExempt: boolean): Promise<void> {

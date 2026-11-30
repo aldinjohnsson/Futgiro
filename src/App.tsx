@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Toast from '@/components/common/Toast';
 import type { ShortcutId } from '@/components/home/QuickActions';
 import AppHeader from '@/components/layout/AppHeader';
 import BottomNav from '@/components/layout/BottomNav';
-import type { SectionId } from '@/components/layout/navItems';
+import { NAV_ITEMS, OWNER_NAV_ITEMS, type SectionId } from '@/components/layout/navItems';
 import SideNav from '@/components/layout/SideNav';
 import CourtFormModal from '@/components/court/CourtFormModal';
 import CourtSlotsModal from '@/components/court/CourtSlotsModal';
@@ -11,15 +11,29 @@ import AuthModal from '@/components/auth/AuthModal';
 import CreateMatchModal from '@/components/match/CreateMatchModal';
 import MatchDetailModal from '@/components/match/MatchDetailModal';
 import MatchManageModal from '@/components/match/MatchManageModal';
+import AvailabilityDialog from '@/components/players/AvailabilityDialog';
+import InvitationPopup from '@/components/players/InvitationPopup';
+import JoinRequestPopup from '@/components/players/JoinRequestPopup';
+import InvitationsManager from '@/components/players/InvitationsManager';
+import NotificationsPopup from '@/components/players/NotificationsPopup';
+import PlayersModal from '@/components/players/PlayersModal';
 import { useAuth } from '@/hooks/useAuth';
 import { useCourts } from '@/hooks/useCourts';
+import { useAppMode, type AppMode } from '@/hooks/useAppMode';
+import { useInvitations } from '@/hooks/useInvitations';
+import { useNotifications } from '@/hooks/useNotifications';
+import { useJoinRequests } from '@/hooks/useJoinRequests';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useMatches } from '@/hooks/useMatches';
-import { findCourt } from '@/lib/format';
+import { findCourt, isMatchUpcoming } from '@/lib/format';
+import { formatMatchWhen, publicName } from '@/lib/profileOptions';
 import HomePage from '@/pages/HomePage';
 import MatchesPage from '@/pages/MatchesPage';
 import ProfilePage from '@/pages/ProfilePage';
+import SchedulePage from '@/pages/SchedulePage';
 import StatsPage from '@/pages/StatsPage';
-import type { Court, Match } from '@/types/futgiro';
+import { AuthServiceError, setAvailability } from '@/services/authService';
+import type { Court, ManageRole, Match } from '@/types/futgiro';
 
 type ToastState = {
   id: number;
@@ -32,9 +46,20 @@ type MatchDialog = { kind: 'create' } | { kind: 'detail' | 'manage'; matchId: st
 
 const UNAVAILABLE_MESSAGE = 'Esta função estará disponível em breve.';
 const NO_NOTIFICATIONS_MESSAGE = 'Você não tem notificações novas.';
+const MATCH_REQUESTED_MESSAGE =
+  'Pedido enviado à quadra! Enquanto ela não aprova, você já pode chamar jogadores.';
 const MATCH_CREATED_MESSAGE = 'Partida criada com sucesso.';
+const JOIN_REQUESTED_MESSAGE = 'Pedido enviado! Avisamos você quando o organizador responder.';
+const MATCH_DELETED_MESSAGE = 'Partida apagada. O horário está livre de novo.';
 const LOGIN_REQUIRED_MESSAGE = 'Entre na sua conta para continuar.';
+const OWNER_MODE_REQUIRED_MESSAGE = 'Mude para o modo Dono de quadra para cadastrar quadras.';
 const COURT_OWNER_REQUIRED_MESSAGE = 'Ative o perfil de dono de quadra na sua conta para cadastrar quadras.';
+const PLAYER_ROLE_REQUIRED_MESSAGE = 'Ative o perfil de jogador na sua conta para ficar disponível.';
+const PLAYER_PROFILE_INCOMPLETE_MESSAGE = 'Escolha seu pé dominante e suas posições em Meus dados para ficar disponível.';
+const AVAILABLE_MESSAGE = 'Pronto! Você aparece em Buscar jogadores nesse horário.';
+const UNAVAILABLE_NOW_MESSAGE = 'Seu perfil não aparece mais em Buscar jogadores.';
+const SEARCH_EMAIL_REQUIRED_MESSAGE = 'Confirme seu e-mail para buscar jogadores.';
+const EMAIL_CONFIRMATION_REQUIRED_MESSAGE = 'Confirme seu e-mail para criar partidas e cadastrar quadras.';
 
 function App() {
   const [section, setSection] = useState<SectionId>('home');
@@ -42,18 +67,71 @@ function App() {
   const [courtDialog, setCourtDialog] = useState<CourtDialog | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const { session, profile } = useAuth();
+  const [isPlayersOpen, setIsPlayersOpen] = useState(false);
+  // Match preselected in the player search (the one just created).
+  const [playersMatchId, setPlayersMatchId] = useState<string | undefined>(undefined);
+  const [isAvailabilityBusy, setIsAvailabilityBusy] = useState(false);
+  const [isAvailabilityOpen, setIsAvailabilityOpen] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [isInvitationsOpen, setIsInvitationsOpen] = useState(false);
+  const [managerTab, setManagerTab] = useState<'received' | 'sent' | 'requests' | undefined>(undefined);
+  const { session, profile, refreshProfile } = useAuth();
   const userId = session?.user.id ?? null;
+  const { mode, setMode, hasBothRoles } = useAppMode(userId, profile);
+  const isEmailConfirmed = Boolean(session?.user.email_confirmed_at);
   const { courts, isLoading: courtsLoading, error: courtsError, reload: reloadCourts } = useCourts();
   const {
     matches,
     isLoading: matchesLoading,
     error: matchesError,
     reload: reloadMatches,
+    refresh: refreshMatches,
   } = useMatches();
+  useRealtimeRefresh(refreshMatches);
 
   const showToast = useCallback((message: string) => setToast({ id: Date.now(), message }), []);
   const dismissToast = useCallback(() => setToast(null), []);
+
+  const {
+    received: receivedInvitations,
+    sent: sentInvitations,
+    popup: invitationPopup,
+    dismissPopup: dismissInvitationPopup,
+    reload: reloadInvitations,
+    markSeen: markResponsesSeen,
+    pendingCount: pendingInvitationCount,
+    unseenResponseCount,
+  } = useInvitations({
+    userId,
+    enabled: isEmailConfirmed,
+    suppressPopup: isInvitationsOpen,
+    onResponses: (message) => {
+      showToast(message);
+      void refreshMatches();
+    },
+  });
+
+  const {
+    toReview: reviewRequests,
+    mine: myJoinRequests,
+    popup: joinRequestPopup,
+    dismissPopup: dismissJoinRequestPopup,
+    reload: reloadJoinRequests,
+    markSeen: markJoinResponsesSeen,
+    unseenAnswerCount,
+  } = useJoinRequests({
+    userId,
+    enabled: isEmailConfirmed,
+    suppressPopup: isInvitationsOpen,
+    onResponses: (message) => {
+      showToast(message);
+      void refreshMatches();
+    },
+  });
+  const { items: notifications, dismiss: dismissNotifications } = useNotifications(
+    isEmailConfirmed ? userId : null,
+    () => void refreshMatches(),
+  );
   const closeMatchDialog = useCallback(() => setMatchDialog(null), []);
   const closeCourtDialog = useCallback(() => setCourtDialog(null), []);
 
@@ -68,6 +146,14 @@ function App() {
       setIsAuthOpen(true);
       return;
     }
+    if (!isEmailConfirmed) {
+      showToast(EMAIL_CONFIRMATION_REQUIRED_MESSAGE);
+      return;
+    }
+    if (!profile) {
+      showToast('Carregando seu perfil. Tente de novo em instantes.');
+      return;
+    }
     setMatchDialog({ kind: 'create' });
   };
 
@@ -77,21 +163,157 @@ function App() {
       setIsAuthOpen(true);
       return;
     }
+    if (!isEmailConfirmed) {
+      showToast(EMAIL_CONFIRMATION_REQUIRED_MESSAGE);
+      return;
+    }
     if (!profile?.isCourtOwner) {
       showToast(COURT_OWNER_REQUIRED_MESSAGE);
+      return;
+    }
+    if (mode !== 'owner') {
+      showToast(OWNER_MODE_REQUIRED_MESSAGE);
       return;
     }
     setCourtDialog({ kind: 'create' });
   };
 
-  const canManageCourt = (court: Court) => userId !== null && court.ownerId === userId;
+  const openPlayers = () => {
+    if (!session) {
+      showToast(LOGIN_REQUIRED_MESSAGE);
+      setIsAuthOpen(true);
+      return;
+    }
+    if (!isEmailConfirmed) {
+      showToast(SEARCH_EMAIL_REQUIRED_MESSAGE);
+      return;
+    }
+    setPlayersMatchId(undefined);
+    setIsPlayersOpen(true);
+  };
 
-  const canManageMatch = (match: Match, court: Court | undefined) =>
-    userId !== null && (match.ownerId === userId || court?.ownerId === userId);
+  const openAvailability = () => {
+    if (!session || !profile) {
+      showToast(LOGIN_REQUIRED_MESSAGE);
+      setIsAuthOpen(true);
+      return;
+    }
+    if (!profile.isPlayer) {
+      showToast(PLAYER_ROLE_REQUIRED_MESSAGE);
+      return;
+    }
+    if (!profile.dominantFoot || profile.positions.length === 0) {
+      showToast(PLAYER_PROFILE_INCOMPLETE_MESSAGE);
+      navigate('profile');
+      return;
+    }
+    setAvailabilityError(null);
+    setIsAvailabilityOpen(true);
+  };
+
+  const saveAvailability = async (window: { from: Date; until: Date } | null) => {
+    if (!session) return;
+    setIsAvailabilityBusy(true);
+    setAvailabilityError(null);
+    try {
+      await setAvailability(session.user.id, window);
+      await refreshProfile();
+      setIsAvailabilityOpen(false);
+      showToast(window ? AVAILABLE_MESSAGE : UNAVAILABLE_NOW_MESSAGE);
+    } catch (caught) {
+      setAvailabilityError(
+        caught instanceof AuthServiceError ? caught.message : 'Não foi possível atualizar sua disponibilidade.',
+      );
+    } finally {
+      setIsAvailabilityBusy(false);
+    }
+  };
+
+  const openInvitations = () => {
+    if (!session) {
+      showToast(LOGIN_REQUIRED_MESSAGE);
+      setIsAuthOpen(true);
+      return;
+    }
+    if (!isEmailConfirmed) {
+      showToast(EMAIL_CONFIRMATION_REQUIRED_MESSAGE);
+      return;
+    }
+    setIsInvitationsOpen(true);
+  };
+
+  // Court management only exists in court-owner mode; in player mode only the matches the account created.
+  const canManageCourt = (court: Court) => userId !== null && mode === 'owner' && court.ownerId === userId;
+
+  // Only the person who created a match owns it (the court owner acts as owner when it has no creator).
+  const isMatchOwner = (match: Match, court: Court | undefined) =>
+    userId !== null && (match.ownerId === userId || (match.ownerId === null && court?.ownerId === userId));
+
+  // Matches the signed-in account was invited to, or already plays in.
+  const involvedMatchIds = new Set(
+    receivedInvitations.filter((item) => item.status === 'pending' || item.status === 'accepted').map((item) => item.matchId),
+  );
+
+  // owner: everything. courtOwner (court-owner mode): see payments and mark them. participant: see players and teams.
+  const getManageRole = (match: Match, court: Court | undefined): ManageRole | null => {
+    if (isMatchOwner(match, court)) return 'owner';
+    if (userId !== null && mode === 'owner' && court?.ownerId === userId) return 'courtOwner';
+    if (userId !== null && (match.players.some((player) => player.userId === userId) || involvedMatchIds.has(match.id))) {
+      return 'participant';
+    }
+    return null;
+  };
+
+  const inviteMatchOptions = matches
+    .filter((match) => isMatchUpcoming(match) && match.bookingStatus !== 'rejected' && isMatchOwner(match, findCourt(courts, match.courtId)))
+    .map((match) => ({
+      id: match.id,
+      label: `${formatMatchWhen(match.startsAt)} · ${findCourt(courts, match.courtId)?.name ?? 'Quadra'} · ${match.modality}`,
+    }));
+
+  // Declined bookings disappear. A booking waiting for approval is seen only by who is involved with it.
+  const visibleMatches = matches.filter((match) => {
+    if (match.bookingStatus === 'confirmed') return true;
+    if (match.bookingStatus === 'rejected') return false;
+    if (userId === null) return false;
+    const court = findCourt(courts, match.courtId);
+    return (
+      isMatchOwner(match, court) ||
+      court?.ownerId === userId ||
+      match.players.some((player) => player.userId === userId) ||
+      involvedMatchIds.has(match.id)
+    );
+  });
+
+  // Requests for matches this account owns.
+  const visibleReviewRequests = reviewRequests.filter((request) => {
+    const match = matches.find((item) => item.id === request.matchId);
+    return match ? isMatchOwner(match, findCourt(courts, match.courtId)) : false;
+  });
+  const pendingReviewCount = visibleReviewRequests.filter((request) => request.status === 'pending').length;
+  const visibleJoinPopup = joinRequestPopup
+    ? joinRequestPopup.filter((request) => visibleReviewRequests.some((item) => item.id === request.id))
+    : null;
+
+  // The schedule manager belongs to court-owner mode.
+  const navItems = mode === 'owner' ? OWNER_NAV_ITEMS : NAV_ITEMS;
+
+  useEffect(() => {
+    if (mode !== 'owner' && section === 'schedule') setSection('home');
+  }, [mode, section]);
+
+  const changeMode = (next: AppMode) => {
+    setMode(next);
+    showToast(next === 'player' ? 'Modo Jogador ativado.' : 'Modo Dono de quadra ativado.');
+  };
 
   const handleShortcut = (id: ShortcutId) => {
     if (id === 'create-match') {
       openCreateMatch();
+      return;
+    }
+    if (id === 'find-players') {
+      openPlayers();
       return;
     }
     if (id === 'find-courts') {
@@ -106,27 +328,45 @@ function App() {
     void reloadCourts();
   };
 
-  const handleMatchCreated = () => {
+  const handleMatchCreated = async (matchId: string, needsApproval: boolean) => {
     setMatchDialog(null);
-    showToast(MATCH_CREATED_MESSAGE);
+    showToast(needsApproval ? MATCH_REQUESTED_MESSAGE : MATCH_CREATED_MESSAGE);
+    await reloadMatches();
+    // Right after creating, the organizer can already start inviting players.
+    setPlayersMatchId(matchId);
+    setIsPlayersOpen(true);
+  };
+
+  const handleMatchDeleted = () => {
+    setMatchDialog(null);
+    showToast(MATCH_DELETED_MESSAGE);
     void reloadMatches();
+    void reloadInvitations();
   };
 
   const dialogMatch =
     matchDialog && matchDialog.kind !== 'create' ? matches.find((match) => match.id === matchDialog.matchId) : undefined;
   const dialogMatchCourt = dialogMatch ? findCourt(courts, dialogMatch.courtId) : undefined;
+  const dialogManageRole = dialogMatch ? getManageRole(dialogMatch, dialogMatchCourt) : null;
   const dialogCourt: Court | undefined =
     courtDialog && courtDialog.kind !== 'create' ? findCourt(courts, courtDialog.courtId) : undefined;
 
   return (
     <div className="min-h-screen bg-navy-50">
-      <SideNav active={section} onChange={navigate} onCreateMatch={openCreateMatch} />
+      <SideNav items={navItems} active={section} onChange={navigate} onCreateMatch={openCreateMatch} />
 
       <div className="lg:pl-64">
         <AppHeader
           profile={profile}
-          onNotificationsClick={() => showToast(NO_NOTIFICATIONS_MESSAGE)}
+          onNotificationsClick={openInvitations}
           onProfileClick={() => navigate('profile')}
+          onOpenPlayers={openPlayers}
+          onToggleAvailability={openAvailability}
+          mode={mode}
+          hasBothRoles={hasBothRoles}
+          onModeChange={changeMode}
+          hasInvitations={pendingInvitationCount + unseenResponseCount + pendingReviewCount + unseenAnswerCount + notifications.length > 0}
+          isAvailabilityBusy={isAvailabilityBusy}
         />
 
         <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-6 lg:pb-16 lg:pt-10">
@@ -135,7 +375,7 @@ function App() {
               courts={courts}
               courtsLoading={courtsLoading}
               courtsError={courtsError}
-              matches={matches}
+              matches={visibleMatches}
               matchesLoading={matchesLoading}
               matchesError={matchesError}
               onRetryMatches={() => void reloadMatches()}
@@ -153,22 +393,46 @@ function App() {
           {section === 'matches' && (
             <MatchesPage
               courts={courts}
-              matches={matches}
+              matches={visibleMatches}
               isLoading={matchesLoading}
               error={matchesError}
               onRetry={() => void reloadMatches()}
               onOpenMatch={(match) => setMatchDialog({ kind: 'detail', matchId: match.id })}
             />
           )}
-          {section === 'stats' && <StatsPage userId={userId} courts={courts} matches={matches} />}
+          {section === 'schedule' && mode === 'owner' && (
+            <SchedulePage
+              userId={userId}
+              courts={courts}
+              matches={visibleMatches}
+              isLoading={matchesLoading}
+              error={matchesError}
+              onRetry={() => void reloadMatches()}
+              onManageMatch={(match) => setMatchDialog({ kind: 'manage', matchId: match.id })}
+              onManageSlots={(court) => setCourtDialog({ kind: 'slots', courtId: court.id })}
+              onCreateCourt={openCreateCourt}
+              onBookingDecided={(approved) => {
+                showToast(approved ? 'Horário aprovado. O organizador foi avisado.' : 'Horário recusado. O organizador foi avisado.');
+                void reloadMatches();
+              }}
+            />
+          )}
+          {section === 'stats' && <StatsPage userId={userId} courts={courts} matches={visibleMatches} />}
           {section === 'profile' && <ProfilePage profile={profile} />}
         </main>
       </div>
 
-      <BottomNav active={section} onChange={navigate} />
+      <BottomNav items={navItems} active={section} onChange={navigate} />
 
       {matchDialog?.kind === 'create' && (
-        <CreateMatchModal courts={courts} matches={matches} onClose={closeMatchDialog} onSaved={handleMatchCreated} />
+        <CreateMatchModal
+          courts={courts}
+          matches={matches}
+          userId={userId ?? ''}
+          organizerName={profile ? publicName(profile) : ''}
+          onClose={closeMatchDialog}
+          onSaved={(matchId, needsApproval) => void handleMatchCreated(matchId, needsApproval)}
+        />
       )}
 
       {matchDialog?.kind === 'detail' && dialogMatch && dialogMatchCourt && (
@@ -176,17 +440,31 @@ function App() {
           match={dialogMatch}
           court={dialogMatchCourt}
           onClose={closeMatchDialog}
-          canManage={canManageMatch(dialogMatch, dialogMatchCourt)}
+          manageRole={getManageRole(dialogMatch, dialogMatchCourt)}
+          canJoin={mode === 'player'}
+          viewerId={userId}
+          isEmailConfirmed={isEmailConfirmed}
+          myRequest={myJoinRequests.find((request) => request.matchId === dialogMatch.id)}
+          onLoginRequired={() => {
+            showToast(LOGIN_REQUIRED_MESSAGE);
+            setIsAuthOpen(true);
+          }}
+          onRequested={() => {
+            showToast(JOIN_REQUESTED_MESSAGE);
+            void reloadJoinRequests();
+          }}
           onManage={() => setMatchDialog({ kind: 'manage', matchId: dialogMatch.id })}
         />
       )}
 
-      {matchDialog?.kind === 'manage' && dialogMatch && dialogMatchCourt && (
+      {matchDialog?.kind === 'manage' && dialogMatch && dialogMatchCourt && dialogManageRole && (
         <MatchManageModal
           match={dialogMatch}
           court={dialogMatchCourt}
+          role={dialogManageRole}
           onClose={closeMatchDialog}
           onChanged={() => void reloadMatches()}
+          onDeleted={handleMatchDeleted}
         />
       )}
 
@@ -201,6 +479,78 @@ function App() {
       {courtDialog?.kind === 'slots' && dialogCourt && (
         <CourtSlotsModal court={dialogCourt} onClose={closeCourtDialog} onChanged={() => void reloadCourts()} />
       )}
+
+      {isPlayersOpen && (
+        <PlayersModal onClose={() => setIsPlayersOpen(false)} matches={inviteMatchOptions} initialMatchId={playersMatchId} />
+      )}
+
+      {isAvailabilityOpen && profile && (
+        <AvailabilityDialog
+          profile={profile}
+          isBusy={isAvailabilityBusy}
+          error={availabilityError}
+          onConfirm={(window) => void saveAvailability(window)}
+          onStop={() => void saveAvailability(null)}
+          onClose={() => setIsAvailabilityOpen(false)}
+        />
+      )}
+
+      {isInvitationsOpen && (
+        <InvitationsManager
+          received={receivedInvitations}
+          sent={sentInvitations}
+          reviewRequests={visibleReviewRequests}
+          myRequests={myJoinRequests}
+          initialTab={managerTab}
+          courts={courts}
+          onClose={() => {
+            setIsInvitationsOpen(false);
+            setManagerTab(undefined);
+          }}
+          onChanged={() => {
+            void reloadInvitations();
+            void reloadMatches();
+          }}
+          onMarkSeen={() => void markResponsesSeen()}
+          onRequestsChanged={() => void reloadJoinRequests()}
+          onMarkRequestsSeen={() => void markJoinResponsesSeen()}
+        />
+      )}
+
+      {invitationPopup && invitationPopup.length > 0 && !isInvitationsOpen && (
+        <InvitationPopup
+          invitations={invitationPopup}
+          courts={courts}
+          onAnswered={() => {
+            void reloadInvitations();
+            void reloadMatches();
+          }}
+          onLater={dismissInvitationPopup}
+          onOpenManager={() => {
+            dismissInvitationPopup();
+            setIsInvitationsOpen(true);
+          }}
+        />
+      )}
+
+      {visibleJoinPopup && visibleJoinPopup.length > 0 && !isInvitationsOpen && !invitationPopup && (
+        <JoinRequestPopup
+          requests={visibleJoinPopup}
+          courts={courts}
+          onAnswered={() => {
+            void reloadJoinRequests();
+            void reloadMatches();
+          }}
+          onLater={dismissJoinRequestPopup}
+          onOpenManager={() => {
+            dismissJoinRequestPopup();
+            setManagerTab('requests');
+            setIsInvitationsOpen(true);
+          }}
+        />
+      )}
+
+      <NotificationsPopup items={notifications} onDismiss={(ids) => void dismissNotifications(ids)} />
 
       {isAuthOpen && <AuthModal onClose={() => setIsAuthOpen(false)} />}
 

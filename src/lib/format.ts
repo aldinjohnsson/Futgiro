@@ -54,6 +54,12 @@ export const getMatchPricing = (match: Match): MatchPricing | null => {
   };
 };
 
+const MATCH_DURATION_MS = 60 * 60 * 1000;
+
+// A match stays listed until its one-hour slot is over.
+export const isMatchUpcoming = (match: Match, now: number = Date.now()) =>
+  new Date(match.startsAt).getTime() + MATCH_DURATION_MS > now;
+
 export const findCourt = (courts: Court[], courtId: string) => courts.find((court) => court.id === courtId);
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

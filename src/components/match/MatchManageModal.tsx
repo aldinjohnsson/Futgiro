@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { Shirt, Users, X } from 'lucide-react';
 import ModalShell from '@/components/common/ModalShell';
+import DeleteMatchSection from '@/components/match/DeleteMatchSection';
+import MatchVisibilitySection from '@/components/match/MatchVisibilitySection';
 import MatchPlayersPanel from '@/components/match/MatchPlayersPanel';
 import TeamDrawPanel from '@/components/match/TeamDrawPanel';
 import { formatDayMonth, formatTime, formatWeekday } from '@/lib/format';
-import type { Court, Match } from '@/types/futgiro';
+import type { Court, ManageRole, Match } from '@/types/futgiro';
 
 type MatchManageModalProps = {
   match: Match;
   court: Court;
   onClose: () => void;
   onChanged: () => void;
+  onDeleted: () => void;
+  role: ManageRole;
 };
 
 type ManageTab = 'players' | 'teams';
@@ -20,8 +24,19 @@ const TABS: { id: ManageTab; label: string; icon: typeof Users }[] = [
   { id: 'teams', label: 'Times', icon: Shirt },
 ];
 
-export default function MatchManageModal({ match, court, onClose, onChanged }: MatchManageModalProps) {
+const PLAYERS_LABELS: Record<ManageRole, string> = {
+  owner: 'Jogadores e pagamento',
+  courtOwner: 'Pagamentos',
+  participant: 'Jogadores',
+};
+
+export default function MatchManageModal({ match, court, onClose, onChanged, onDeleted, role }: MatchManageModalProps) {
   const [tab, setTab] = useState<ManageTab>('players');
+  const isOwner = role === 'owner';
+  // The court owner only handles payments; teams are for the owner and the people playing.
+  const tabs = TABS.filter((item) => item.id === 'players' || role !== 'courtOwner').map((item) =>
+    item.id === 'players' ? { ...item, label: PLAYERS_LABELS[role] } : item,
+  );
 
   return (
     <ModalShell titleId="match-manage-title" onClose={onClose}>
@@ -46,7 +61,7 @@ export default function MatchManageModal({ match, court, onClose, onChanged }: M
       </div>
 
       <div role="tablist" aria-label="Seções da partida" className="flex gap-2 border-b border-navy-100 px-5 pt-3 sm:px-6">
-        {TABS.map(({ id, label, icon: Icon }) => {
+        {tabs.map(({ id, label, icon: Icon }) => {
           const isActive = tab === id;
           return (
             <button
@@ -68,11 +83,22 @@ export default function MatchManageModal({ match, court, onClose, onChanged }: M
 
       <div role="tabpanel" className="overflow-y-auto p-5 sm:p-6">
         {tab === 'players' ? (
-          <MatchPlayersPanel match={match} onChanged={onChanged} />
+          <MatchPlayersPanel
+            match={match}
+            onChanged={onChanged}
+            access={isOwner ? 'full' : role === 'courtOwner' ? 'payments' : 'readonly'}
+          />
         ) : (
-          <TeamDrawPanel match={match} onChanged={onChanged} />
+          <TeamDrawPanel match={match} onChanged={onChanged} readOnly={!isOwner} />
         )}
       </div>
+
+      {isOwner && (
+        <div className="flex flex-col gap-4 border-t border-navy-100 p-5 sm:px-6">
+          <MatchVisibilitySection match={match} onChanged={onChanged} />
+          <DeleteMatchSection match={match} onDeleted={onDeleted} />
+        </div>
+      )}
     </ModalShell>
   );
 }
