@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase';
 import type { BookingStatus, Match, MatchPlayer, PlayerPosition } from '@/types/futgiro';
 
 const MATCH_COLUMNS =
-  'id, owner_id, court_id, modality, starts_at, total_spots, goalkeeper_spots, requires_payment, price_normal, organizer_name, payment_released_at, is_public, booking_status, booking_reason, match_players(id, user_id, player_name, is_goalkeeper, position, is_exempt, team_number, is_paid)';
+  'id, owner_id, court_id, modality, starts_at, total_spots, goalkeeper_spots, requires_payment, price_normal, organizer_name, payment_released_at, is_public, booking_status, booking_reason, recurring_id, match_players(id, user_id, player_name, is_goalkeeper, position, is_exempt, team_number, is_paid)';
 
 type PlayerRow = {
   id: string;
@@ -30,6 +30,7 @@ type MatchRow = {
   is_public: boolean;
   booking_status: BookingStatus;
   booking_reason: string | null;
+  recurring_id: string | null;
   match_players: PlayerRow[];
 };
 
@@ -73,6 +74,7 @@ const mapMatch = (row: MatchRow): Match => ({
   isPublic: row.is_public,
   bookingStatus: row.booking_status,
   bookingReason: row.booking_reason,
+  recurringId: row.recurring_id,
   players: row.match_players.map(mapPlayer).sort((a, b) => a.name.localeCompare(b.name)),
 });
 
@@ -180,6 +182,17 @@ export async function setPlayerPosition(playerId: string, position: PlayerPositi
     .update({ position, is_goalkeeper: position === 'goalkeeper' })
     .eq('id', playerId);
   if (error) throw toServiceError(error.code, error.message, 'Não foi possível mudar a posição do jogador.');
+}
+
+// The organizer puts themselves in the match with their own profile.
+export async function joinOwnMatch(matchId: string): Promise<void> {
+  const { error } = await supabase.rpc('join_own_match', { p_match_id: matchId });
+  if (error) throw toServiceError(error.code, error.message, 'Não foi possível te colocar na partida.');
+}
+
+export async function leaveOwnMatch(matchId: string): Promise<void> {
+  const { error } = await supabase.rpc('leave_own_match', { p_match_id: matchId });
+  if (error) throw toServiceError(error.code, error.message, 'Não foi possível te tirar da partida.');
 }
 
 export async function setPlayerExempt(playerId: string, isExempt: boolean): Promise<void> {

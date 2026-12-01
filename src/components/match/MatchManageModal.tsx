@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Shirt, Users, X } from 'lucide-react';
 import ModalShell from '@/components/common/ModalShell';
 import DeleteMatchSection from '@/components/match/DeleteMatchSection';
+import RecurringSection from '@/components/match/RecurringSection';
 import MatchVisibilitySection from '@/components/match/MatchVisibilitySection';
 import MatchPlayersPanel from '@/components/match/MatchPlayersPanel';
 import TeamDrawPanel from '@/components/match/TeamDrawPanel';
@@ -15,6 +16,7 @@ type MatchManageModalProps = {
   onChanged: () => void;
   onDeleted: () => void;
   role: ManageRole;
+  viewerId: string | null;
 };
 
 type ManageTab = 'players' | 'teams';
@@ -30,7 +32,7 @@ const PLAYERS_LABELS: Record<ManageRole, string> = {
   participant: 'Jogadores',
 };
 
-export default function MatchManageModal({ match, court, onClose, onChanged, onDeleted, role }: MatchManageModalProps) {
+export default function MatchManageModal({ match, court, onClose, onChanged, onDeleted, role, viewerId }: MatchManageModalProps) {
   const [tab, setTab] = useState<ManageTab>('players');
   const isOwner = role === 'owner';
   // The court owner only handles payments; teams are for the owner and the people playing.
@@ -87,6 +89,7 @@ export default function MatchManageModal({ match, court, onClose, onChanged, onD
             match={match}
             onChanged={onChanged}
             access={isOwner ? 'full' : role === 'courtOwner' ? 'payments' : 'readonly'}
+            viewerId={viewerId}
           />
         ) : (
           <TeamDrawPanel match={match} onChanged={onChanged} readOnly={!isOwner} />
@@ -95,6 +98,7 @@ export default function MatchManageModal({ match, court, onClose, onChanged, onD
 
       {isOwner && (
         <div className="flex flex-col gap-4 border-t border-navy-100 p-5 sm:px-6">
+          <RecurringSection match={match} courtName={court.name} onChanged={onChanged} />
           <MatchVisibilitySection match={match} onChanged={onChanged} />
           <DeleteMatchSection match={match} onDeleted={onDeleted} />
         </div>

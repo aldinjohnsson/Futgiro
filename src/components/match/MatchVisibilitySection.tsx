@@ -36,12 +36,12 @@ export default function MatchVisibilitySection({ match, onChanged }: MatchVisibi
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-extrabold text-navy-900">
-            {match.isPublic ? 'Partida pública' : 'Somente com convite'}
+            {match.isPublic ? 'Divulgada: precisa de jogadores' : 'Somente com convite (não aparece para ninguém)'}
           </p>
           <p className="text-xs text-navy-500">
             {match.isPublic
-              ? 'Quem busca partidas pode pedir para jogar. Você aceita ou recusa cada pedido.'
-              : 'Entra só quem você convidar. Ninguém pode pedir para jogar.'}
+              ? 'Aparece na busca de partidas com o aviso "Precisa de jogadores". Quem quiser pede para jogar e você aceita ou recusa.'
+              : 'Só você e quem você convidou veem esta partida. Divulgue quando quiser jogadores.'}
           </p>
         </div>
         <button
@@ -51,7 +51,7 @@ export default function MatchVisibilitySection({ match, onChanged }: MatchVisibi
           className="flex shrink-0 items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-bold text-navy-800 ring-1 ring-navy-100 transition-colors hover:bg-navy-100 disabled:opacity-60"
         >
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-          {match.isPublic ? 'Tornar só convite' : 'Tornar pública'}
+          {match.isPublic ? 'Parar de divulgar' : 'Divulgar'}
         </button>
       </div>
       {error && (

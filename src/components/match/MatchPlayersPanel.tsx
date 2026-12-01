@@ -4,6 +4,8 @@ import FormField, { INPUT_CLASS } from '@/components/common/FormField';
 import {
   addMatchPlayer,
   chargePlayer,
+  joinOwnMatch,
+  leaveOwnMatch,
   MatchServiceError,
   removeMatchPlayer,
   setPaymentReleased,
@@ -21,11 +23,12 @@ type MatchPlayersPanelProps = {
   match: Match;
   onChanged: () => void;
   access: PlayersPanelAccess;
+  viewerId?: string | null;
 };
 
 const GENERIC_ERROR = 'Algo deu errado. Tente novamente.';
 
-export default function MatchPlayersPanel({ match, onChanged, access }: MatchPlayersPanelProps) {
+export default function MatchPlayersPanel({ match, onChanged, access, viewerId = null }: MatchPlayersPanelProps) {
   const isFull = access === 'full';
   const canSeePayments = access !== 'readonly';
   const [name, setName] = useState('');
@@ -89,6 +92,9 @@ export default function MatchPlayersPanel({ match, onChanged, access }: MatchPla
       setNotice(`${playerName} foi avisado(a) da cobrança.`);
     });
 
+  const iAmIn = viewerId !== null && match.players.some((player) => player.userId === viewerId);
+  const toggleSelf = () => run('self', () => (iAmIn ? leaveOwnMatch(match.id) : joinOwnMatch(match.id)));
+
   const togglePaymentRelease = () =>
     run('release', () => setPaymentReleased(match.id, !match.paymentReleased));
 
@@ -125,6 +131,23 @@ export default function MatchPlayersPanel({ match, onChanged, access }: MatchPla
             {match.paymentReleased ? 'Bloquear pagamento' : 'Liberar pagamento'}
           </button>
         </section>
+      )}
+
+      {isFull && viewerId && (
+        <div className="flex flex-col gap-2 rounded-2xl bg-navy-50 p-4 ring-1 ring-navy-100 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm font-bold text-navy-900">
+            {iAmIn ? 'Você está nesta partida como jogador.' : 'Você organiza, mas não está na lista de jogadores.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => void toggleSelf()}
+            disabled={busyId !== null || (!iAmIn && availableSpots <= 0)}
+            className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-navy-800 ring-1 ring-navy-200 transition-colors hover:bg-navy-100 disabled:opacity-60"
+          >
+            {busyId === 'self' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            {iAmIn ? 'Sair da partida' : 'Vou jogar'}
+          </button>
+        </div>
       )}
 
       <section aria-labelledby="players-title" className="flex flex-col gap-3">

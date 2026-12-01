@@ -107,6 +107,18 @@ export async function addCourtSlot(courtId: string, weekday: number, startTime: 
   if (error) throw new CourtServiceError('Não foi possível adicionar o horário.');
 }
 
+// Adds every day x time combination at once; combinations that already exist are kept as they are.
+export async function addCourtSlots(courtId: string, weekdays: number[], startTimes: string[]): Promise<void> {
+  const rows = weekdays.flatMap((weekday) =>
+    startTimes.map((startTime) => ({ court_id: courtId, weekday, start_time: startTime })),
+  );
+  if (rows.length === 0) return;
+  const { error } = await supabase
+    .from('court_slots')
+    .upsert(rows, { onConflict: 'court_id,weekday,start_time', ignoreDuplicates: true });
+  if (error) throw new CourtServiceError('Não foi possível salvar os horários.');
+}
+
 export async function removeCourtSlot(slotId: string): Promise<void> {
   const { error } = await supabase.from('court_slots').delete().eq('id', slotId);
   if (error) throw new CourtServiceError('Não foi possível remover o horário.');

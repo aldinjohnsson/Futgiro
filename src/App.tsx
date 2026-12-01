@@ -9,6 +9,7 @@ import CourtFormModal from '@/components/court/CourtFormModal';
 import CourtSlotsModal from '@/components/court/CourtSlotsModal';
 import AuthModal from '@/components/auth/AuthModal';
 import CreateMatchModal from '@/components/match/CreateMatchModal';
+import RecurringTermModal from '@/components/match/RecurringTermModal';
 import MatchDetailModal from '@/components/match/MatchDetailModal';
 import MatchManageModal from '@/components/match/MatchManageModal';
 import AvailabilityDialog from '@/components/players/AvailabilityDialog';
@@ -27,8 +28,9 @@ import { useJoinRequests } from '@/hooks/useJoinRequests';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useMatches } from '@/hooks/useMatches';
 import { findCourt, isMatchUpcoming } from '@/lib/format';
-import { formatMatchWhen, publicName } from '@/lib/profileOptions';
+import { formatMatchWhen, POSITION_OPTIONS, publicName } from '@/lib/profileOptions';
 import HomePage from '@/pages/HomePage';
+import MyFixedPage from '@/pages/MyFixedPage';
 import MatchesPage from '@/pages/MatchesPage';
 import ProfilePage from '@/pages/ProfilePage';
 import SchedulePage from '@/pages/SchedulePage';
@@ -71,6 +73,8 @@ function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isPlayersOpen, setIsPlayersOpen] = useState(false);
   // Match preselected in the player search (the one just created).
+  // Fixed-time request started right after creating a match (the term must be signed).
+  const [fixedRequest, setFixedRequest] = useState<{ matchId: string; summary: string } | null>(null);
   const [playersMatchId, setPlayersMatchId] = useState<string | undefined>(undefined);
   const [isAvailabilityBusy, setIsAvailabilityBusy] = useState(false);
   const [isAvailabilityOpen, setIsAvailabilityOpen] = useState(false);
@@ -286,10 +290,7 @@ function App() {
       label: `${formatMatchWhen(match.startsAt)} · ${findCourt(courts, match.courtId)?.name ?? 'Quadra'} · ${match.modality}`,
     }));
 
-  // Declined bookings disappear. A booking waiting for approval is seen only by who is involved with it.
-  const visibleMatches = matches.filter((match) => {
-    if (match.bookingStatus === 'confirmed') return true;
-    if (match.bookingStatus === 'rejected') return false;
+  const isInvolved = (match: Match) => {
     if (userId === null) return false;
     const court = findCourt(courts, match.courtId);
     return (
@@ -298,7 +299,18 @@ function App() {
       match.players.some((player) => player.userId === userId) ||
       involvedMatchIds.has(match.id)
     );
-  });
+  };
+
+  // Declined bookings disappear. Invite-only matches and matches waiting for the court are seen only by who is
+  // involved with them; open (public, confirmed) matches are seen by everybody.
+  const visibleMatches = matches.filter(
+    (match) =>
+      match.bookingStatus !== 'rejected' &&
+      ((match.bookingStatus === 'confirmed' && match.isPublic) || isInvolved(match)),
+  );
+  // The public lists (home and "Partidas abertas") only carry open matches.
+  const openMatches = visibleMatches.filter((match) => match.bookingStatus === 'confirmed' && match.isPublic);
+  const myMatches = visibleMatches.filter(isInvolved);
 
   // Requests for matches this account owns.
   const visibleReviewRequests = reviewRequests.filter((request) => {
@@ -315,6 +327,7 @@ function App() {
 
   useEffect(() => {
     if (mode !== 'owner' && section === 'schedule') setSection('home');
+    if (mode === 'owner' && section === 'fixed') setSection('home');
   }, [mode, section]);
 
   const changeMode = (next: AppMode) => {
@@ -343,13 +356,22 @@ function App() {
     void reloadCourts();
   };
 
-  const handleMatchCreated = async (matchId: string, needsApproval: boolean) => {
+  const openPlayersFor = (matchId: string) => {
+    setPlayersMatchId(matchId);
+    setIsPlayersOpen(true);
+  };
+
+  const handleMatchCreated = async (matchId: string, needsApproval: boolean, fixedSummary: string | null) => {
     setMatchDialog(null);
     showToast(needsApproval ? MATCH_REQUESTED_MESSAGE : MATCH_CREATED_MESSAGE);
     await reloadMatches();
+    if (fixedSummary) {
+      // Signs the terms first; inviting players follows.
+      setFixedRequest({ matchId, summary: fixedSummary });
+      return;
+    }
     // Right after creating, the organizer can already start inviting players.
-    setPlayersMatchId(matchId);
-    setIsPlayersOpen(true);
+    openPlayersFor(matchId);
   };
 
   const handleMatchDeleted = () => {
@@ -390,7 +412,7 @@ function App() {
               courts={courts}
               courtsLoading={courtsLoading}
               courtsError={courtsError}
-              matches={visibleMatches}
+              matches={openMatches}
               slotMatches={matches}
               rules={rules}
               matchesLoading={matchesLoading}
@@ -410,7 +432,8 @@ function App() {
           {section === 'matches' && (
             <MatchesPage
               courts={courts}
-              matches={visibleMatches}
+              matches={openMatches}
+              myMatches={myMatches}
               isLoading={matchesLoading}
               error={matchesError}
               onRetry={() => void reloadMatches()}
@@ -441,6 +464,15 @@ function App() {
               }}
             />
           )}
+          {section === 'fixed' && (
+            <MyFixedPage
+              userId={userId}
+              courts={courts}
+              matches={myMatches}
+              rules={rules}
+              onManageMatch={(match) => setMatchDialog({ kind: 'manage', matchId: match.id })}
+            />
+          )}
           {section === 'stats' && <StatsPage userId={userId} courts={courts} matches={visibleMatches} />}
           {section === 'profile' && <ProfilePage profile={profile} />}
         </main>
@@ -455,8 +487,12 @@ function App() {
           rules={rules}
           userId={userId ?? ''}
           organizerName={profile ? publicName(profile) : ''}
+          organizer={{
+            avatarUrl: profile?.avatarUrl ?? null,
+            positions: (profile?.positions ?? []).map((value) => POSITION_OPTIONS.find((option) => option.value === value)?.label ?? value),
+          }}
           onClose={closeMatchDialog}
-          onSaved={(matchId, needsApproval) => void handleMatchCreated(matchId, needsApproval)}
+          onSaved={(matchId, needsApproval, fixedSummary) => void handleMatchCreated(matchId, needsApproval, fixedSummary)}
         />
       )}
 
@@ -487,6 +523,7 @@ function App() {
           match={dialogMatch}
           court={dialogMatchCourt}
           role={dialogManageRole}
+          viewerId={userId}
           onClose={closeMatchDialog}
           onChanged={() => void reloadMatches()}
           onDeleted={handleMatchDeleted}
@@ -503,6 +540,26 @@ function App() {
 
       {courtDialog?.kind === 'slots' && dialogCourt && (
         <CourtSlotsModal court={dialogCourt} onClose={closeCourtDialog} onChanged={() => void reloadCourts()} />
+      )}
+
+      {fixedRequest && (
+        <RecurringTermModal
+          matchId={fixedRequest.matchId}
+          summary={fixedRequest.summary}
+          onClose={() => {
+            // Skipping the term keeps the match; it can be requested later in the match management.
+            const { matchId } = fixedRequest;
+            setFixedRequest(null);
+            showToast('Sem problema: você pode pedir o horário fixo depois, em Gerenciar partida.');
+            openPlayersFor(matchId);
+          }}
+          onRequested={() => {
+            const { matchId } = fixedRequest;
+            setFixedRequest(null);
+            showToast('Pedido de horário fixo enviado! A quadra decide depois de aprovar a partida.');
+            openPlayersFor(matchId);
+          }}
+        />
       )}
 
       {isPlayersOpen && (

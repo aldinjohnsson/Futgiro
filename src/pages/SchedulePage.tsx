@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { BellRing, CalendarPlus, Check, ChevronLeft, ChevronRight, Loader2, Settings2, X } from 'lucide-react';
 import { WEEKDAY_NAMES, WEEKDAY_SHORT_NAMES, formatTime, getMatchPricing } from '@/lib/format';
 import CourtRulesPanel from '@/components/court/CourtRulesPanel';
-import type { CalendarRules } from '@/lib/calendarRules';
+import { isFixedSlot, type CalendarRules } from '@/lib/calendarRules';
 import { decideBooking, MatchServiceError } from '@/services/matchService';
 import { buildStartsAt, getWeekdayOfDate } from '@/lib/matchSlots';
 import type { Court, Holiday, Match } from '@/types/futgiro';
@@ -23,7 +23,7 @@ type SchedulePageProps = {
   onRulesChanged: () => void;
 };
 
-type SlotStatus = 'pending' | 'vacant' | 'booked' | 'live' | 'done' | 'noShow' | 'missed';
+type SlotStatus = 'fixed' | 'pending' | 'vacant' | 'booked' | 'live' | 'done' | 'noShow' | 'missed';
 
 type SlotRow = {
   key: string;
@@ -47,6 +47,7 @@ const addDays = (date: string, amount: number) => {
 const startOfWeek = (date: string) => addDays(date, -getWeekdayOfDate(date));
 
 const STATUS_STYLES: Record<SlotStatus, { label: string; className: string }> = {
+  fixed: { label: 'Horário fixo', className: 'bg-violet-50 text-violet-800 ring-violet-100' },
   pending: { label: 'Aguardando aprovação', className: 'bg-amber-100 text-amber-900 ring-amber-200' },
   vacant: { label: 'Vago', className: 'bg-pitch-50 text-pitch-800 ring-pitch-200' },
   booked: { label: 'Reservado', className: 'bg-sky-50 text-sky-800 ring-sky-100' },
@@ -66,7 +67,7 @@ function getStatus(match: Match | undefined, startsAt: number, now: number): Slo
 }
 
 // Every time of the court on that day: the weekly slots plus any match outside the slots.
-function buildRows(court: Court, date: string, matches: Match[], now: number): SlotRow[] {
+function buildRows(court: Court, date: string, matches: Match[], now: number, rules: CalendarRules): SlotRow[] {
   const weekday = getWeekdayOfDate(date);
   const dayMatches = matches.filter((match) => match.courtId === court.id && match.bookingStatus !== 'rejected' && toSaoPauloDate(match.startsAt) === date);
   const used = new Set<string>();
@@ -76,7 +77,9 @@ function buildRows(court: Court, date: string, matches: Match[], now: number): S
     const startsAt = new Date(buildStartsAt(date, slot.startTime)).getTime();
     const match = dayMatches.find((item) => new Date(item.startsAt).getTime() === startsAt);
     if (match) used.add(match.id);
-    rows.push({ key: `${date}|${slot.startTime}`, time: slot.startTime, startsAt, match, status: getStatus(match, startsAt, now) });
+    // A fixed time belongs to someone every week, even on dates whose match was not created yet.
+    const status: SlotStatus = !match && startsAt > now && isFixedSlot(court, date, slot.startTime, rules) ? 'fixed' : getStatus(match, startsAt, now);
+    rows.push({ key: `${date}|${slot.startTime}`, time: slot.startTime, startsAt, match, status });
   }
   for (const match of dayMatches.filter((item) => !used.has(item.id))) {
     const startsAt = new Date(match.startsAt).getTime();
@@ -113,10 +116,10 @@ export default function SchedulePage({
   const weekDays = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
 
   const weekSummary = useMemo(() => {
-    const summary: Record<SlotStatus, number> = { pending: 0, vacant: 0, booked: 0, live: 0, done: 0, noShow: 0, missed: 0 };
+    const summary: Record<SlotStatus, number> = { fixed: 0, pending: 0, vacant: 0, booked: 0, live: 0, done: 0, noShow: 0, missed: 0 };
     if (!court) return summary;
     for (const day of weekDays) {
-      for (const row of buildRows(court, day, matches, Date.now())) summary[row.status] += 1;
+      for (const row of buildRows(court, day, matches, Date.now(), rules)) summary[row.status] += 1;
     }
     return summary;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,11 +187,11 @@ export default function SchedulePage({
     );
   }
 
-  const rows = court ? buildRows(court, selectedDate, matches, now) : [];
+  const rows = court ? buildRows(court, selectedDate, matches, now, rules) : [];
 
   const summaryCards: { label: string; value: number; hint: string }[] = [
     { label: 'Vagos', value: weekSummary.vacant, hint: 'ainda sem partida' },
-    { label: 'Reservados', value: weekSummary.booked + weekSummary.live + weekSummary.pending, hint: 'com partida marcada' },
+    { label: 'Reservados', value: weekSummary.booked + weekSummary.live + weekSummary.pending + weekSummary.fixed, hint: 'com partida marcada' },
     { label: 'Realizadas', value: weekSummary.done, hint: 'encerradas com jogadores' },
     { label: 'Sem aproveitamento', value: weekSummary.noShow + weekSummary.missed, hint: 'passaram sem jogo' },
   ];
@@ -425,6 +428,8 @@ export default function SchedulePage({
                         {pricing && ` · ${paid} de ${match.players.filter((player) => !player.isExempt).length} pagaram`}
                       </p>
                     </>
+                  ) : row.status === 'fixed' ? (
+                    <p>Horário fixo: a partida é criada automaticamente para o administrador.</p>
                   ) : row.status === 'vacant' ? (
                     <p>Nenhuma partida marcada neste horário.</p>
                   ) : (

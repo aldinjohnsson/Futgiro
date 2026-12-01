@@ -1,3 +1,4 @@
+import { EMPTY_RULES, isCourtOpen, isFixedSlot, type CalendarRules } from '@/lib/calendarRules';
 import type { Court, Match } from '@/types/futgiro';
 
 export type BookableSlot = {
@@ -19,7 +20,13 @@ export const getWeekdayOfDate = (date: string) => {
 
 export const buildStartsAt = (date: string, time: string) => `${date}T${time}:00${SAO_PAULO_OFFSET}`;
 
-export function getBookableSlots(courts: Court[], matches: Match[], date: string, now: number): BookableSlot[] {
+export function getBookableSlots(
+  courts: Court[],
+  matches: Match[],
+  date: string,
+  now: number,
+  rules: CalendarRules = EMPTY_RULES,
+): BookableSlot[] {
   if (!date) return [];
   const weekday = getWeekdayOfDate(date);
   const bookedTimes = new Set(
@@ -36,6 +43,8 @@ export function getBookableSlots(courts: Court[], matches: Match[], date: string
       const startsAtTime = new Date(startsAt).getTime();
       if (startsAtTime <= now) continue;
       if (bookedTimes.has(`${court.id}|${startsAtTime}`)) continue;
+      if (!isCourtOpen(court, date, slot.startTime, rules)) continue;
+      if (isFixedSlot(court, date, slot.startTime, rules)) continue;
       slots.push({
         key: `${court.id}|${startsAt}`,
         courtId: court.id,
@@ -51,12 +60,19 @@ export function getBookableSlots(courts: Court[], matches: Match[], date: string
 }
 
 // Days (yyyy-mm-dd) of a month on which the court still has at least one free future slot.
-export function getDatesWithFreeSlots(court: Court, matches: Match[], year: number, month: number, now: number) {
+export function getDatesWithFreeSlots(
+  court: Court,
+  matches: Match[],
+  year: number,
+  month: number,
+  now: number,
+  rules: CalendarRules = EMPTY_RULES,
+) {
   const result = new Map<string, number>();
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   for (let day = 1; day <= daysInMonth; day += 1) {
     const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const free = getBookableSlots([court], matches, date, now).length;
+    const free = getBookableSlots([court], matches, date, now, rules).length;
     if (free > 0) result.set(date, free);
   }
   return result;

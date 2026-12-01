@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CalendarHeart, Loader2, Repeat, Sun, Trash2 } from 'lucide-react';
-import FormField, { INPUT_CLASS } from '@/components/common/FormField';
 import type { CalendarRules } from '@/lib/calendarRules';
-import { WEEKDAY_NAMES, WEEKDAY_SHORT_NAMES } from '@/lib/format';
+import { WEEKDAY_NAMES } from '@/lib/format';
 import {
-  createRecurringBooking,
   decideHoliday,
+  decideRecurring,
+  decideRecurringCancel,
   endRecurringBooking,
   fetchRecurringBookings,
+  fetchRecurringRequests,
   RulesServiceError,
 } from '@/services/calendarRulesService';
 import { CourtServiceError, setCourtOpensOnSundays } from '@/services/courtService';
-import type { Court, Holiday, RecurringBooking } from '@/types/futgiro';
+import type { Court, Holiday, RecurringBooking, RecurringRequest } from '@/types/futgiro';
 
 type CourtRulesPanelProps = {
   court: Court;
@@ -23,7 +24,6 @@ type CourtRulesPanelProps = {
 
 type Tab = 'fixed' | 'holidays' | 'sundays';
 
-const MODALITY_OPTIONS = ['Futebol Society', 'Futsal', 'Society Feminino', 'Futebol de Campo'];
 const HOLIDAY_WINDOW_DAYS = 90;
 
 const toIso = (date: Date) => date.toISOString().slice(0, 10);
@@ -40,6 +40,23 @@ export default function CourtRulesPanel({ court, holidays, rules, onChanged }: C
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [requests, setRequests] = useState<RecurringRequest[]>([]);
+
+  const loadRequests = useCallback(async () => {
+    try {
+      setRequests(await fetchRecurringRequests());
+    } catch {
+      setRequests([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRequests();
+    const timer = window.setInterval(() => void loadRequests(), 30_000);
+    return () => window.clearInterval(timer);
+  }, [loadRequests]);
+
+  const pendingRequests = requests.filter((request) => request.courtId === court.id && request.status === 'pending').length;
 
   const run = async (key: string, action: () => Promise<void>, success?: string) => {
     setBusy(key);
@@ -70,7 +87,7 @@ export default function CourtRulesPanel({ court, holidays, rules, onChanged }: C
   return (
     <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-navy-100 sm:p-6" aria-label="Regras da quadra">
       <h2 className="text-base font-extrabold text-navy-900">Regras da quadra</h2>
-      <p className="mt-1 text-sm text-navy-500">Horários fixos, feriados e domingos de {court.name}.</p>
+      <p className="mt-1 text-sm text-navy-500">Pedidos de horário fixo, feriados e domingos de {court.name}.</p>
 
       <div role="tablist" className="mt-4 flex flex-wrap gap-2">
         {tabs.map(({ id, label, icon: Icon }) => (
@@ -89,12 +106,15 @@ export default function CourtRulesPanel({ court, holidays, rules, onChanged }: C
             {id === 'holidays' && unanswered > 0 && (
               <span className="rounded-full bg-amber-400 px-1.5 text-[11px] font-extrabold text-navy-900">{unanswered}</span>
             )}
+            {id === 'fixed' && pendingRequests > 0 && (
+              <span className="rounded-full bg-amber-400 px-1.5 text-[11px] font-extrabold text-navy-900">{pendingRequests}</span>
+            )}
           </button>
         ))}
       </div>
 
       <div className="mt-5">
-        {tab === 'fixed' && <FixedTab court={court} busy={busy} run={run} />}
+        {tab === 'fixed' && <FixedTab court={court} requests={requests} busy={busy} run={run} onReload={loadRequests} />}
         {tab === 'holidays' && (
           <HolidaysTab court={court} holidays={upcomingHolidays} rules={rules} busy={busy} run={run} />
         )}
@@ -147,15 +167,21 @@ export default function CourtRulesPanel({ court, holidays, rules, onChanged }: C
 
 type RunFn = (key: string, action: () => Promise<void>, success?: string) => Promise<void>;
 
-function FixedTab({ court, busy, run }: { court: Court; busy: string | null; run: RunFn }) {
+function FixedTab({
+  court,
+  requests,
+  busy,
+  run,
+  onReload,
+}: {
+  court: Court;
+  requests: RecurringRequest[];
+  busy: string | null;
+  run: RunFn;
+  onReload: () => Promise<void>;
+}) {
   const [bookings, setBookings] = useState<RecurringBooking[]>([]);
   const [loading, setLoading] = useState(true);
-  const [slotKey, setSlotKey] = useState('');
-  const [email, setEmail] = useState('');
-  const [modality, setModality] = useState(MODALITY_OPTIONS[0]);
-  const [totalSpots, setTotalSpots] = useState('14');
-  const [isPublic, setIsPublic] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -172,165 +198,184 @@ function FixedTab({ court, busy, run }: { court: Court; busy: string | null; run
     void load();
   }, [load]);
 
-  const taken = new Set(bookings.map((booking) => `${booking.weekday}|${booking.startTime}`));
-  const freeSlots = court.slots.filter((slot) => !taken.has(`${slot.weekday}|${slot.startTime}`));
+  const pending = requests.filter((request) => request.courtId === court.id && request.status === 'pending');
+  const cancelRequests = bookings.filter((booking) => booking.cancelRequestedAt !== null);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const slot = freeSlots.find((item) => `${item.weekday}|${item.startTime}` === slotKey);
-    const spots = Number(totalSpots);
-    if (!slot) return setFormError('Escolha o dia e o horário fixo.');
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setFormError('Informe o e-mail da conta do administrador.');
-    if (!Number.isInteger(spots) || spots < 2 || spots > 40) return setFormError('Informe de 2 a 40 vagas.');
-    setFormError(null);
-    await run(
-      'fixed-add',
+  const decide = (request: RecurringRequest, approve: boolean) => {
+    let reason: string | undefined;
+    if (!approve) {
+      const answer = window.prompt('Motivo da recusa (opcional):');
+      if (answer === null) return;
+      reason = answer;
+    }
+    void run(
+      `rec-${request.id}`,
       async () => {
-        await createRecurringBooking({
-          courtId: court.id,
-          weekday: slot.weekday,
-          startTime: slot.startTime,
-          adminEmail: email.trim(),
-          modality,
-          totalSpots: spots,
-          isPublic,
-        });
-        setSlotKey('');
-        setEmail('');
-        await load();
+        await decideRecurring(request.id, approve, reason);
+        await Promise.all([load(), onReload()]);
       },
-      'Horário fixo cadastrado. As próximas 4 semanas já foram criadas para o administrador.',
+      approve ? 'Horário fixo aprovado. As próximas 4 semanas já foram criadas.' : 'Pedido recusado. A pessoa foi avisada.',
     );
   };
 
   return (
     <div className="flex flex-col gap-5">
-      {loading ? (
-        <p className="flex items-center gap-2 text-sm font-semibold text-navy-500">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Carregando...
-        </p>
-      ) : bookings.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-navy-200 p-5 text-center text-sm text-navy-500">
-          Nenhum horário fixo. Cadastre, por exemplo, "toda quinta às 20:00" com um administrador.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {bookings.map((booking) => (
-            <li key={booking.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-navy-100">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-extrabold text-navy-900">
-                  Toda {WEEKDAY_NAMES[booking.weekday].toLowerCase()} às {booking.startTime}
-                </p>
-                <p className="text-xs text-navy-500">
-                  Administrador: {booking.adminName} · {booking.modality} · {booking.totalSpots} vagas ·{' '}
-                  {booking.isPublic ? 'Pública' : 'Somente com convite'}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => {
-                  if (!window.confirm('Encerrar este horário fixo? As próximas partidas sem jogadores serão removidas.')) return;
-                  void run(
-                    `end-${booking.id}`,
-                    async () => {
-                      await endRecurringBooking(booking.id);
-                      await load();
-                    },
-                    'Horário fixo encerrado.',
-                  );
-                }}
-                aria-label="Encerrar horário fixo"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-red-600 hover:bg-red-50 disabled:opacity-60"
-              >
-                {busy === `end-${booking.id}` ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
-              </button>
-            </li>
-          ))}
-        </ul>
+      <div>
+        <h3 className="text-sm font-extrabold text-navy-900">Pedidos de horário fixo ({pending.length})</h3>
+        {pending.length === 0 ? (
+          <p className="mt-2 rounded-2xl border border-dashed border-navy-200 p-4 text-center text-sm text-navy-500">
+            Nenhum pedido. Quem criar uma partida aprovada por você poderá pedir para deixá-la fixa toda semana.
+          </p>
+        ) : (
+          <ul className="mt-2 flex flex-col gap-2">
+            {pending.map((request) => (
+              <li key={request.id} className="flex flex-col gap-3 rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold text-navy-900">
+                    Toda {WEEKDAY_NAMES[request.weekday].toLowerCase()} às {request.startTime}
+                  </p>
+                  <p className="text-xs text-navy-600">
+                    {request.requesterName} · {request.modality} · {request.totalSpots} vagas ·{' '}
+                    {request.isPublic ? 'Pública' : 'Somente com convite'}
+                  </p>
+                  <p className="text-xs text-navy-500">
+                    Termo assinado por {request.signedName} em {new Date(request.signedAt).toLocaleString('pt-BR')} (versão{' '}
+                    {request.termVersion})
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => decide(request, true)}
+                    className="flex items-center gap-1.5 rounded-xl bg-pitch-500 px-4 py-2.5 text-sm font-bold text-navy-900 hover:bg-pitch-400 disabled:opacity-60"
+                  >
+                    {busy === `rec-${request.id}` && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                    Aprovar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => decide(request, false)}
+                    className="rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-red-700 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-60"
+                  >
+                    Recusar
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {cancelRequests.length > 0 && (
+        <div>
+          <h3 className="text-sm font-extrabold text-navy-900">Pedidos de cancelamento ({cancelRequests.length})</h3>
+          <ul className="mt-2 flex flex-col gap-2">
+            {cancelRequests.map((booking) => (
+              <li key={booking.id} className="flex flex-col gap-3 rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold text-navy-900">
+                    Toda {WEEKDAY_NAMES[booking.weekday].toLowerCase()} às {booking.startTime}
+                  </p>
+                  <p className="text-xs text-navy-600">
+                    {booking.adminName} quer cancelar o horário fixo
+                    {booking.cancelReason ? `. Motivo: ${booking.cancelReason}` : '.'}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void run(
+                        `cancel-${booking.id}`,
+                        async () => {
+                          await decideRecurringCancel(booking.id, true);
+                          await Promise.all([load(), onReload()]);
+                        },
+                        'Cancelamento aprovado. O horário fixo foi encerrado.',
+                      )
+                    }
+                    className="rounded-xl bg-navy-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-navy-700 disabled:opacity-60"
+                  >
+                    Aprovar cancelamento
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      const answer = window.prompt('Motivo para manter o horário fixo (opcional):');
+                      if (answer === null) return;
+                      void run(
+                        `keep-${booking.id}`,
+                        async () => {
+                          await decideRecurringCancel(booking.id, false, answer);
+                          await load();
+                        },
+                        'Horário fixo mantido. O administrador foi avisado.',
+                      );
+                    }}
+                    className="rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-navy-800 ring-1 ring-navy-200 hover:bg-navy-50 disabled:opacity-60"
+                  >
+                    Manter
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
-      <form onSubmit={(event) => void handleSubmit(event)} noValidate className="flex flex-col gap-4 rounded-2xl bg-navy-50 p-4 ring-1 ring-navy-100">
-        <h3 className="text-sm font-extrabold text-navy-900">Novo horário fixo</h3>
-        {court.slots.length === 0 ? (
-          <p className="text-sm text-navy-500">Cadastre primeiro os horários da quadra em "Editar horários da quadra".</p>
-        ) : freeSlots.length === 0 ? (
-          <p className="text-sm text-navy-500">Todos os horários da quadra já são fixos.</p>
+      <div>
+        <h3 className="text-sm font-extrabold text-navy-900">Horários fixos ativos</h3>
+        {loading ? (
+          <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-navy-500">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            Carregando...
+          </p>
+        ) : bookings.length === 0 ? (
+          <p className="mt-2 rounded-2xl border border-dashed border-navy-200 p-4 text-center text-sm text-navy-500">
+            Nenhum horário fixo ativo.
+          </p>
         ) : (
-          <>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormField label="Dia e horário" htmlFor="fixed-slot">
-                <select id="fixed-slot" className={INPUT_CLASS} value={slotKey} onChange={(event) => setSlotKey(event.target.value)}>
-                  <option value="">Escolha</option>
-                  {freeSlots.map((slot) => (
-                    <option key={slot.id} value={`${slot.weekday}|${slot.startTime}`}>
-                      {WEEKDAY_SHORT_NAMES[slot.weekday]} às {slot.startTime}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="E-mail do administrador" htmlFor="fixed-admin" hint="Conta já cadastrada no sistema, com e-mail confirmado.">
-                <input
-                  id="fixed-admin"
-                  type="email"
-                  className={INPUT_CLASS}
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="pessoa@email.com"
-                  autoComplete="off"
-                />
-              </FormField>
-              <FormField label="Modalidade" htmlFor="fixed-modality">
-                <select id="fixed-modality" className={INPUT_CLASS} value={modality} onChange={(event) => setModality(event.target.value)}>
-                  {MODALITY_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Total de vagas" htmlFor="fixed-spots">
-                <input
-                  id="fixed-spots"
-                  type="number"
-                  inputMode="numeric"
-                  min={2}
-                  max={40}
-                  className={INPUT_CLASS}
-                  value={totalSpots}
-                  onChange={(event) => setTotalSpots(event.target.value)}
-                />
-              </FormField>
-            </div>
-            <label className="flex items-center gap-2 text-sm font-semibold text-navy-800">
-              <input
-                type="checkbox"
-                checked={isPublic}
-                onChange={(event) => setIsPublic(event.target.checked)}
-                className="h-4 w-4 rounded border-navy-300 text-pitch-600 focus:ring-pitch-500"
-              />
-              Partida pública (quem busca partidas pode pedir para jogar)
-            </label>
-            {formError && (
-              <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700 ring-1 ring-red-100">
-                {formError}
-              </p>
-            )}
-            <button
-              type="submit"
-              disabled={busy !== null}
-              className="flex items-center justify-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-navy-700 disabled:opacity-60 sm:self-end"
-            >
-              {busy === 'fixed-add' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              Cadastrar horário fixo
-            </button>
-          </>
+          <ul className="mt-2 flex flex-col gap-2">
+            {bookings.map((booking) => (
+              <li key={booking.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-navy-100">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold text-navy-900">
+                    Toda {WEEKDAY_NAMES[booking.weekday].toLowerCase()} às {booking.startTime}
+                  </p>
+                  <p className="text-xs text-navy-500">
+                    Administrador: {booking.adminName} · {booking.modality} · {booking.totalSpots} vagas ·{' '}
+                    {booking.isPublic ? 'Pública' : 'Somente com convite'}
+                    {booking.cancelRequestedAt && ' · cancelamento pedido'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    if (!window.confirm('Encerrar este horário fixo? As próximas partidas sem jogadores serão removidas.')) return;
+                    void run(
+                      `end-${booking.id}`,
+                      async () => {
+                        await endRecurringBooking(booking.id);
+                        await load();
+                      },
+                      'Horário fixo encerrado.',
+                    );
+                  }}
+                  aria-label="Encerrar horário fixo"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-red-600 hover:bg-red-50 disabled:opacity-60"
+                >
+                  {busy === `end-${booking.id}` ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
-        <p className="text-xs text-navy-500">
-          O administrador passa a ter a partida criada toda semana para gerenciar. Se ele apagar uma semana, ela não volta.
-        </p>
-      </form>
+      </div>
     </div>
   );
 }

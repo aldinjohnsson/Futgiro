@@ -14,6 +14,8 @@ export type Court = {
   reviewCount: number;
   photoUrl: string;
   priceTotal: number | null;
+  // False: no bookings on Sundays.
+  opensOnSundays: boolean;
   slots: CourtSlot[];
 };
 
@@ -47,6 +49,8 @@ export type Match = {
   // pending: waiting for the court owner to approve the time. rejected: the court owner declined it.
   bookingStatus: BookingStatus;
   bookingReason: string | null;
+  // Set when the match comes from a fixed weekly booking.
+  recurringId: string | null;
   players: MatchPlayer[];
 };
 
@@ -191,3 +195,55 @@ export type MyJoinRequest = {
 // What a person may do in a match's management window.
 // owner: everything. courtOwner: see who paid and mark payment only. participant: see players and teams only.
 export type ManageRole = 'owner' | 'courtOwner' | 'participant';
+
+export type Holiday = {
+  date: string;
+  name: string;
+};
+
+// The court owner's answer for a holiday. times null means every time of the court.
+export type HolidayDecision = {
+  courtId: string;
+  date: string;
+  isOpen: boolean;
+  times: string[] | null;
+};
+
+export type RecurringBooking = {
+  id: string;
+  courtId: string;
+  courtName: string;
+  // Set while the administrator waits for the court owner to approve cancelling the fixed time.
+  cancelRequestedAt: string | null;
+  cancelReason: string | null;
+  weekday: number;
+  startTime: string;
+  adminId: string;
+  adminName: string;
+  modality: string;
+  totalSpots: number;
+  isPublic: boolean;
+};
+
+export type RecurringRequestStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
+
+// A match creator's signed request to make a match's day and time fixed every week.
+export type RecurringRequest = {
+  id: string;
+  matchId: string | null;
+  courtId: string;
+  courtName: string;
+  weekday: number;
+  startTime: string;
+  requesterId: string | null;
+  requesterName: string;
+  modality: string;
+  totalSpots: number;
+  isPublic: boolean;
+  status: RecurringRequestStatus;
+  signedName: string;
+  signedAt: string;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  termVersion: string;
+};

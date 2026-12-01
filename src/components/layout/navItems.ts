@@ -1,6 +1,6 @@
-import { CalendarClock, ChartColumn, House, Trophy, User, type LucideIcon } from 'lucide-react';
+import { CalendarClock, ChartColumn, House, Repeat, Trophy, User, type LucideIcon } from 'lucide-react';
 
-export type SectionId = 'home' | 'matches' | 'schedule' | 'stats' | 'profile';
+export type SectionId = 'home' | 'matches' | 'fixed' | 'schedule' | 'stats' | 'profile';
 
 export type NavItem = {
   id: SectionId;
@@ -11,6 +11,7 @@ export type NavItem = {
 export const NAV_ITEMS: NavItem[] = [
   { id: 'home', label: 'Início', icon: House },
   { id: 'matches', label: 'Partidas', icon: Trophy },
+  { id: 'fixed', label: 'Meus fixos', icon: Repeat },
   { id: 'stats', label: 'Estatísticas', icon: ChartColumn },
   { id: 'profile', label: 'Perfil', icon: User },
 ];

@@ -6,7 +6,10 @@ import type { Court, Match } from '@/types/futgiro';
 
 type MatchesPageProps = {
   courts: Court[];
+  // Open matches anyone can ask to join.
   matches: Match[];
+  // Matches the signed-in account organizes, plays in or was invited to (including invite-only ones).
+  myMatches: Match[];
   isLoading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -15,9 +18,11 @@ type MatchesPageProps = {
 
 const ALL_MODALITIES = 'Todas';
 
-export default function MatchesPage({ courts, matches: allMatches, isLoading, error, onRetry, onOpenMatch }: MatchesPageProps) {
+export default function MatchesPage({ courts, matches: allMatches, myMatches, isLoading, error, onRetry, onOpenMatch }: MatchesPageProps) {
   const [modality, setModality] = useState(ALL_MODALITIES);
-  const matches = allMatches.filter((match) => isMatchUpcoming(match));
+  const [scope, setScope] = useState<'open' | 'mine'>('open');
+  const source = scope === 'open' ? allMatches : myMatches;
+  const matches = source.filter((match) => isMatchUpcoming(match));
 
   const modalities = [ALL_MODALITIES, ...Array.from(new Set(matches.map((match) => match.modality)))];
   const visibleMatches = modality === ALL_MODALITIES ? matches : matches.filter((match) => match.modality === modality);
@@ -27,6 +32,29 @@ export default function MatchesPage({ courts, matches: allMatches, isLoading, er
       <div>
         <h1 className="text-2xl font-extrabold text-navy-900 sm:text-3xl">Partidas</h1>
         <p className="mt-1 text-sm text-navy-500">Escolha uma partida e veja quanto você economiza pagando pelo app.</p>
+      </div>
+
+      <div role="tablist" aria-label="Quais partidas" className="flex gap-2">
+        {[
+          { id: 'open' as const, label: 'Partidas abertas' },
+          { id: 'mine' as const, label: `Minhas partidas (${myMatches.filter((match) => isMatchUpcoming(match)).length})` },
+        ].map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="tab"
+            aria-selected={scope === option.id}
+            onClick={() => {
+              setScope(option.id);
+              setModality(ALL_MODALITIES);
+            }}
+            className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${
+              scope === option.id ? 'bg-pitch-500 text-navy-900' : 'bg-white text-navy-700 ring-1 ring-navy-100 hover:ring-navy-300'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
       </div>
 
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" role="tablist" aria-label="Filtrar por modalidade">
@@ -79,7 +107,9 @@ export default function MatchesPage({ courts, matches: allMatches, isLoading, er
 
       {!isLoading && !error && visibleMatches.length === 0 && (
         <p className="rounded-2xl bg-white p-6 text-center text-sm text-navy-500 ring-1 ring-navy-100">
-          Nenhuma partida nesta modalidade no momento.
+          {scope === 'mine'
+            ? 'Você não tem partidas marcadas. Crie uma ou peça para entrar em uma aberta.'
+            : 'Nenhuma partida aberta nesta modalidade no momento. Partidas só com convite não aparecem aqui.'}
         </p>
       )}
     </div>

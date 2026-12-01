@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { buildRules, EMPTY_RULES, type CalendarRules } from '@/lib/calendarRules';
-import { fetchHolidayDecisions, fetchHolidays } from '@/services/calendarRulesService';
+import { fetchFixedSlots, fetchHolidayDecisions, fetchHolidays } from '@/services/calendarRulesService';
 import type { Holiday } from '@/types/futgiro';
 
 // Holidays and what each court owner answered for them, used to hide closed days from bookings.
@@ -10,9 +10,9 @@ export function useCalendarRules() {
 
   const reload = useCallback(async () => {
     try {
-      const [holidayList, decisions] = await Promise.all([fetchHolidays(), fetchHolidayDecisions()]);
+      const [holidayList, decisions, fixed] = await Promise.all([fetchHolidays(), fetchHolidayDecisions(), fetchFixedSlots()]);
       setHolidays(holidayList);
-      setRules(buildRules(holidayList, decisions));
+      setRules(buildRules(holidayList, decisions, fixed));
     } catch {
       // Keeps the previous rules; the database still refuses closed days.
     }

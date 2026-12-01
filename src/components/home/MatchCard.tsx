@@ -1,4 +1,4 @@
-import { CalendarDays, Clock, MapPin, TrendingDown } from 'lucide-react';
+import { CalendarDays, Clock, Lock, MapPin, TrendingDown, UserPlus } from 'lucide-react';
 import {
   formatCurrency,
   formatDayMonth,
@@ -37,6 +37,18 @@ export default function MatchCard({ match, court, onOpen }: MatchCardProps) {
         <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-navy-800">
           {match.modality}
         </span>
+        {match.isPublic && availableSpots > 0 && (
+          <span className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-xs font-extrabold text-navy-900">
+            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+            Precisa de jogadores
+          </span>
+        )}
+        {!match.isPublic && (
+          <span className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full bg-navy-900/80 px-3 py-1 text-xs font-bold text-white">
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            Só convite
+          </span>
+        )}
         {pricing && (
           <span className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-pitch-400 px-3 py-1 text-xs font-extrabold text-navy-900">
             <TrendingDown className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />

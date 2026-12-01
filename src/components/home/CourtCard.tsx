@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight, MapPin, Pencil, Star } from 'lucide-react';
 import { formatRating, WEEKDAY_NAMES, WEEKDAY_SHORT_NAMES } from '@/lib/format';
-import { isCourtOpen, type CalendarRules } from '@/lib/calendarRules';
+import { isCourtOpen, isFixedSlot, type CalendarRules } from '@/lib/calendarRules';
 import { buildStartsAt, getBookableSlots, getWeekdayOfDate } from '@/lib/matchSlots';
 import type { Court, Match } from '@/types/futgiro';
 
@@ -173,7 +173,7 @@ export default function CourtCard({ court, matches, rules, canManage, onEdit, on
                           className={`flex items-center justify-center rounded-lg px-2 py-1.5 text-xs font-bold ${
                             item.free ? 'bg-white text-pitch-800 ring-1 ring-pitch-100' : 'bg-navy-100 text-navy-400 line-through'
                           }`}
-                          title={item.free ? 'Livre' : 'Já reservado'}
+                          title={item.free ? 'Livre' : isFixedSlot(court, activeDate, item.time, rules) ? 'Horário fixo' : 'Já reservado'}
                         >
                           {item.time}
                         </span>

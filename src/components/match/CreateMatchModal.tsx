@@ -1,11 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Info, Loader2, MapPin, Search, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Info, Loader2, MapPin, Repeat, Search, X } from 'lucide-react';
 import FormField, { INPUT_CLASS } from '@/components/common/FormField';
 import ModalShell from '@/components/common/ModalShell';
 import type { CalendarRules } from '@/lib/calendarRules';
-import { formatCurrency } from '@/lib/format';
-import { getBookableSlots, getDatesWithFreeSlots, type BookableSlot } from '@/lib/matchSlots';
-import { createMatch, MatchServiceError } from '@/services/matchService';
+import { formatCurrency, WEEKDAY_NAMES } from '@/lib/format';
+import { getBookableSlots, getDatesWithFreeSlots, getWeekdayOfDate, type BookableSlot } from '@/lib/matchSlots';
+import { createMatch, joinOwnMatch, MatchServiceError } from '@/services/matchService';
 import type { Court, Match } from '@/types/futgiro';
 
 type CreateMatchModalProps = {
@@ -15,8 +15,11 @@ type CreateMatchModalProps = {
   // The signed-in account: becomes the organizer and decides whether the court owner must approve.
   userId: string;
   organizerName: string;
+  // The organizer's own card, shown when asking whether they will play.
+  organizer: { avatarUrl: string | null; positions: string[] };
   onClose: () => void;
-  onSaved: (matchId: string, needsApproval: boolean) => void;
+  // fixedSummary is set when the organizer also wants the time to be fixed every week (e.g. "toda segunda às 18:00 na Quadra").
+  onSaved: (matchId: string, needsApproval: boolean, fixedSummary: string | null) => void;
 };
 
 const MODALITY_OPTIONS = ['Futebol Society', 'Futsal', 'Society Feminino', 'Futebol de Campo'];
@@ -50,6 +53,7 @@ export default function CreateMatchModal({
   rules,
   userId,
   organizerName,
+  organizer,
   onClose,
   onSaved,
 }: CreateMatchModalProps) {
@@ -61,7 +65,9 @@ export default function CreateMatchModal({
   const [slotKey, setSlotKey] = useState('');
   const [modality, setModality] = useState(MODALITY_OPTIONS[0]);
   const [totalSpots, setTotalSpots] = useState('12');
-  const [isPublic, setIsPublic] = useState(true);
+  const [isPublic, setIsPublic] = useState(false);
+  const [wantsFixed, setWantsFixed] = useState(false);
+  const [willPlay, setWillPlay] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -108,6 +114,7 @@ export default function CreateMatchModal({
     if (!selectedCourt) return 'Busque e escolha a quadra da partida.';
     if (!date) return 'Escolha o dia da partida no calendário.';
     if (!selectedSlot) return 'Escolha um horário disponível.';
+    if (willPlay === null) return 'Diga se você vai jogar nesta partida.';
     const spots = Number(totalSpots);
     if (!Number.isInteger(spots) || spots < MIN_SPOTS || spots > MAX_SPOTS) {
       return `A partida precisa ter entre ${MIN_SPOTS} e ${MAX_SPOTS} vagas.`;
@@ -134,7 +141,15 @@ export default function CreateMatchModal({
         organizerName,
         isPublic,
       });
-      onSaved(matchId, needsApproval);
+      if (willPlay) {
+        try {
+          await joinOwnMatch(matchId);
+        } catch {
+          // The match exists; the organizer can join from the match management.
+        }
+      }
+      const weekday = WEEKDAY_NAMES[getWeekdayOfDate(date)].toLowerCase();
+      onSaved(matchId, needsApproval, wantsFixed ? `toda ${weekday} às ${selectedSlot.time} na ${selectedCourt.name}` : null);
     } catch (caught) {
       setError(caught instanceof MatchServiceError ? caught.message : 'Algo deu errado. Tente novamente.');
       setIsSaving(false);
@@ -365,9 +380,45 @@ export default function CreateMatchModal({
             </FormField>
           </div>
 
-          <p className="text-xs text-navy-500">
-            Organizador: <strong className="text-navy-800">{organizerName}</strong> (você)
-          </p>
+          <fieldset className="flex flex-col gap-3 rounded-2xl bg-white p-4 ring-1 ring-navy-100">
+            <legend className="sr-only">Você vai jogar?</legend>
+            <div className="flex items-center gap-3">
+              {organizer.avatarUrl ? (
+                <img src={organizer.avatarUrl} alt="" aria-hidden="true" className="h-12 w-12 rounded-full object-cover" />
+              ) : (
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-navy-900 text-sm font-extrabold text-white" aria-hidden="true">
+                  {organizerName.charAt(0).toUpperCase()}
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-navy-900">{organizerName} (organizador)</p>
+                <p className="text-xs text-navy-500">
+                  {organizer.positions.length > 0 ? organizer.positions.join(', ') : 'Sem posição no perfil'}
+                </p>
+              </div>
+            </div>
+            <p className="text-sm font-bold text-navy-800">Você vai jogar nesta partida?</p>
+            <div role="radiogroup" aria-label="Você vai jogar?" className="grid grid-cols-2 gap-3">
+              {[
+                { value: true, label: 'Sim, vou jogar', hint: 'Entro na lista com meu perfil.' },
+                { value: false, label: 'Não, só organizo', hint: 'Fico de fora da lista.' },
+              ].map((option) => (
+                <button
+                  key={option.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={willPlay === option.value}
+                  onClick={() => setWillPlay(option.value)}
+                  className={`rounded-2xl p-3 text-left ring-1 transition-all ${
+                    willPlay === option.value ? 'bg-pitch-50 ring-pitch-400' : 'bg-white ring-navy-100 hover:ring-navy-300'
+                  }`}
+                >
+                  <span className="block text-sm font-bold text-navy-900">{option.label}</span>
+                  <span className="block text-xs text-navy-500">{option.hint}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
 
           {selectedCourt && (
             <div className="rounded-2xl bg-navy-50 p-4 ring-1 ring-navy-100">
@@ -381,11 +432,11 @@ export default function CreateMatchModal({
           )}
 
           <fieldset className="flex flex-col gap-3">
-            <legend className="mb-2 text-sm font-bold text-navy-800">Quem pode entrar?</legend>
+            <legend className="mb-2 text-sm font-bold text-navy-800">Quem pode ver e entrar?</legend>
             <div role="radiogroup" aria-label="Visibilidade da partida" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {[
-                { value: true, title: 'Pública', description: 'Quem busca partidas pode pedir para jogar. Você aceita ou recusa cada pedido.' },
-                { value: false, title: 'Somente com convite', description: 'Entra só quem você convidar. Ninguém pode pedir para jogar.' },
+                { value: true, title: 'Divulgar (precisa de jogadores)', description: 'Aparece na busca de partidas com o aviso "Precisa de jogadores". Quem quiser pede para jogar e você aceita ou recusa.' },
+                { value: false, title: 'Somente com convite', description: 'Não aparece para ninguém. Só quem você convidar vê e entra. Você pode divulgar depois.' },
               ].map((option) => {
                 const checked = isPublic === option.value;
                 return (
@@ -407,6 +458,27 @@ export default function CreateMatchModal({
             </div>
           </fieldset>
         </section>
+
+        <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-white p-4 ring-1 ring-navy-100 hover:ring-navy-300">
+          <input
+            type="checkbox"
+            checked={wantsFixed}
+            onChange={(event) => setWantsFixed(event.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-navy-300 text-pitch-600 focus:ring-pitch-500"
+          />
+          <span>
+            <span className="flex items-center gap-1.5 text-sm font-bold text-navy-900">
+              <Repeat className="h-4 w-4 text-pitch-700" aria-hidden="true" />
+              Quero este horário fixo toda semana
+            </span>
+            <span className="mt-0.5 block text-xs text-navy-500">
+              {selectedSlot && date
+                ? `Toda ${WEEKDAY_NAMES[getWeekdayOfDate(date)].toLowerCase()} às ${selectedSlot.time}. `
+                : ''}
+              Logo depois de criar você lê e assina um termo, e a quadra decide se aceita deixar fixo.
+            </span>
+          </span>
+        </label>
 
         {needsApproval && (
           <p className="flex gap-3 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-100">
