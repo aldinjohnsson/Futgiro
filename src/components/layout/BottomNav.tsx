@@ -12,7 +12,7 @@ export default function BottomNav({ items, active, onChange }: BottomNavProps) {
       aria-label="Navegação principal"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-navy-100 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
     >
-      <ul className={`mx-auto grid max-w-md ${items.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
+      <ul className={`mx-auto grid ${items.length > 5 ? '' : 'max-w-md'} ${items.length > 5 ? 'grid-cols-6' : items.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
         {items.map(({ id, label, icon: Icon }) => {
           const isActive = id === active;
           return (

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Shirt, Users, X } from 'lucide-react';
+import { Repeat, Shirt, UserPlus, Users, X } from 'lucide-react';
 import ModalShell from '@/components/common/ModalShell';
 import DeleteMatchSection from '@/components/match/DeleteMatchSection';
 import RecurringSection from '@/components/match/RecurringSection';
 import MatchVisibilitySection from '@/components/match/MatchVisibilitySection';
+import MatchFriendsPanel from '@/components/match/MatchFriendsPanel';
 import MatchPlayersPanel from '@/components/match/MatchPlayersPanel';
 import TeamDrawPanel from '@/components/match/TeamDrawPanel';
 import { formatDayMonth, formatTime, formatWeekday } from '@/lib/format';
@@ -17,12 +18,15 @@ type MatchManageModalProps = {
   onDeleted: () => void;
   role: ManageRole;
   viewerId: string | null;
+  // Opens the create form with this match's data and people (for matches that already happened).
+  onRepeat?: (match: Match) => void;
 };
 
-type ManageTab = 'players' | 'teams';
+type ManageTab = 'players' | 'friends' | 'teams';
 
 const TABS: { id: ManageTab; label: string; icon: typeof Users }[] = [
   { id: 'players', label: 'Jogadores e pagamento', icon: Users },
+  { id: 'friends', label: 'Amigos', icon: UserPlus },
   { id: 'teams', label: 'Times', icon: Shirt },
 ];
 
@@ -32,11 +36,12 @@ const PLAYERS_LABELS: Record<ManageRole, string> = {
   participant: 'Jogadores',
 };
 
-export default function MatchManageModal({ match, court, onClose, onChanged, onDeleted, role, viewerId }: MatchManageModalProps) {
+export default function MatchManageModal({ match, court, onClose, onChanged, onDeleted, role, viewerId, onRepeat }: MatchManageModalProps) {
   const [tab, setTab] = useState<ManageTab>('players');
   const isOwner = role === 'owner';
+  const isPast = new Date(match.startsAt).getTime() + 60 * 60 * 1000 <= Date.now();
   // The court owner only handles payments; teams are for the owner and the people playing.
-  const tabs = TABS.filter((item) => item.id === 'players' || role !== 'courtOwner').map((item) =>
+  const tabs = TABS.filter((item) => (item.id === 'friends' ? isOwner : item.id === 'players' || role !== 'courtOwner')).map((item) =>
     item.id === 'players' ? { ...item, label: PLAYERS_LABELS[role] } : item,
   );
 
@@ -91,6 +96,8 @@ export default function MatchManageModal({ match, court, onClose, onChanged, onD
             access={isOwner ? 'full' : role === 'courtOwner' ? 'payments' : 'readonly'}
             viewerId={viewerId}
           />
+        ) : tab === 'friends' ? (
+          <MatchFriendsPanel match={match} onChanged={onChanged} />
         ) : (
           <TeamDrawPanel match={match} onChanged={onChanged} readOnly={!isOwner} />
         )}
@@ -98,6 +105,20 @@ export default function MatchManageModal({ match, court, onClose, onChanged, onD
 
       {isOwner && (
         <div className="flex flex-col gap-4 border-t border-navy-100 p-5 sm:px-6">
+          {isPast && onRepeat && !match.recurringId && (
+            <div className="rounded-2xl bg-pitch-50 p-4">
+              <p className="text-sm font-bold text-pitch-900">Partida avulsa já realizada</p>
+              <p className="mt-1 text-xs text-pitch-900">Marque uma nova data com a mesma quadra, modalidade e as mesmas pessoas.</p>
+              <button
+                type="button"
+                onClick={() => onRepeat(match)}
+                className="mt-3 flex items-center gap-2 rounded-lg bg-pitch-500 px-4 py-2 text-sm font-bold text-navy-900 hover:bg-pitch-400"
+              >
+                <Repeat className="h-4 w-4" aria-hidden="true" />
+                Repetir partida
+              </button>
+            </div>
+          )}
           <RecurringSection match={match} courtName={court.name} onChanged={onChanged} />
           <MatchVisibilitySection match={match} onChanged={onChanged} />
           <DeleteMatchSection match={match} onDeleted={onDeleted} />

@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase';
 import type { BookingStatus, Match, MatchPlayer, PlayerPosition } from '@/types/futgiro';
 
 const MATCH_COLUMNS =
-  'id, owner_id, court_id, modality, starts_at, total_spots, goalkeeper_spots, requires_payment, price_normal, organizer_name, payment_released_at, is_public, booking_status, booking_reason, recurring_id, match_players(id, user_id, player_name, is_goalkeeper, position, is_exempt, team_number, is_paid)';
+  'id, owner_id, court_id, modality, starts_at, total_spots, goalkeeper_spots, requires_payment, price_normal, organizer_name, payment_released_at, is_public, booking_status, booking_reason, recurring_id, championship_name, match_players(id, user_id, player_name, is_goalkeeper, position, is_exempt, team_number, is_paid)';
 
 type PlayerRow = {
   id: string;
@@ -31,6 +31,7 @@ type MatchRow = {
   booking_status: BookingStatus;
   booking_reason: string | null;
   recurring_id: string | null;
+  championship_name: string | null;
   match_players: PlayerRow[];
 };
 
@@ -75,6 +76,7 @@ const mapMatch = (row: MatchRow): Match => ({
   bookingStatus: row.booking_status,
   bookingReason: row.booking_reason,
   recurringId: row.recurring_id,
+  championshipName: row.championship_name,
   players: row.match_players.map(mapPlayer).sort((a, b) => a.name.localeCompare(b.name)),
 });
 

@@ -51,6 +51,8 @@ export type Match = {
   bookingReason: string | null;
   // Set when the match comes from a fixed weekly booking.
   recurringId: string | null;
+  // Set by the match owner when the match is part of a championship.
+  championshipName: string | null;
   players: MatchPlayer[];
 };
 
@@ -100,6 +102,8 @@ export type AccountProfile = ProfileDetails & {
   // ISO timestamps of the time window the player marked as available, when any.
   availableFrom: string | null;
   availableUntil: string | null;
+  // False for new Google accounts until the person completes the profile.
+  setupCompleted: boolean;
 };
 
 // What other accounts see when searching for players.

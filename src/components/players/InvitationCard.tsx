@@ -63,9 +63,18 @@ export default function InvitationCard({ invitation, courtName, onAnswered }: In
         {invitation.asGoalkeeper ? ' · Como goleiro' : ''}
       </p>
       {error && (
-        <p role="alert" className="mt-2 text-xs font-semibold text-red-700">
-          {error}
-        </p>
+        <div role="alert" className="mt-2">
+          <p className="text-xs font-semibold text-red-700">{error}</p>
+          {error.startsWith('Avalie') && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('futgiro:evaluate'))}
+              className="mt-2 rounded-lg bg-pitch-500 px-4 py-2 text-sm font-bold text-navy-900 hover:bg-pitch-400"
+            >
+              Avaliar agora
+            </button>
+          )}
+        </div>
       )}
       {isPending && (
         <div className="mt-3 flex gap-2">

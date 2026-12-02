@@ -24,6 +24,7 @@ type ProfileRow = {
   available_for_games: boolean | null;
   available_from: string | null;
   available_until: string | null;
+  setup_completed: boolean | null;
 };
 
 export type SignUpInput = {
@@ -44,7 +45,7 @@ export type ProfileRoles = {
 };
 
 const PROFILE_COLUMNS =
-  'id, full_name, is_player, is_court_owner, avatar_url, display_name, birth_date, dominant_foot, positions, cep, street, address_number, complement, neighborhood, city, state, available_for_games, available_from, available_until';
+  'id, full_name, is_player, is_court_owner, avatar_url, display_name, birth_date, dominant_foot, positions, cep, street, address_number, complement, neighborhood, city, state, available_for_games, available_from, available_until, setup_completed';
 
 const mapProfile = (row: ProfileRow): AccountProfile => ({
   id: row.id,
@@ -66,6 +67,7 @@ const mapProfile = (row: ProfileRow): AccountProfile => ({
   availableForGames: row.available_for_games ?? false,
   availableFrom: row.available_from,
   availableUntil: row.available_until,
+  setupCompleted: row.setup_completed ?? true,
 });
 
 const emptyToNull = (value: string) => {
@@ -106,6 +108,25 @@ const translateAuthError = (error: AuthError) => {
 export async function signIn(email: string, password: string): Promise<void> {
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw new AuthServiceError(translateAuthError(error));
+}
+
+// Opens Google's account chooser; the browser comes back to the app signed in. The profile is created from
+// the Google data and the person completes the rest afterwards.
+export async function signInWithGoogle(): Promise<void> {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: window.location.origin },
+  });
+  if (error) throw new AuthServiceError('Não foi possível entrar com o Google. Tente novamente.');
+}
+
+// Marks the account as set up, ending the "complete your profile" step.
+export async function completeProfileSetup(userId: string, details: ProfileDetails, roles: ProfileRoles): Promise<void> {
+  const { error } = await supabase
+    .from('profiles')
+    .update({ ...detailsToColumns(details), is_player: roles.isPlayer, is_court_owner: roles.isCourtOwner, setup_completed: true })
+    .eq('id', userId);
+  if (error) throw new AuthServiceError('Não foi possível salvar seus dados. Tente novamente.');
 }
 
 export type SignUpResult = {
@@ -213,7 +234,19 @@ export async function resendConfirmationEmail(email: string): Promise<void> {
 
 export async function signOut(): Promise<void> {
   const { error } = await supabase.auth.signOut();
-  if (error) throw new AuthServiceError('Não foi possível sair da conta. Tente novamente.');
+  if (!error) return;
+  // The server refuses to sign out a session it no longer knows (403). The device must still be able to leave,
+  // so the saved session is removed here and the page reloads signed out.
+  const { error: localError } = await supabase.auth.signOut({ scope: 'local' });
+  if (!localError) return;
+  try {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith('sb-') && key.endsWith('-auth-token'))
+      .forEach((key) => localStorage.removeItem(key));
+  } catch {
+    throw new AuthServiceError('Não foi possível sair da conta. Tente novamente.');
+  }
+  window.location.reload();
 }
 
 export async function fetchProfile(userId: string): Promise<AccountProfile | null> {

@@ -39,7 +39,7 @@ export default function PlayersModal({ onClose, matches, initialMatchId }: Playe
   const [city, setCity] = useState('');
   const [position, setPosition] = useState<PlayerFilters['position']>('');
   const [matchId, setMatchId] = useState(
-    initialMatchId && matches.some((match) => match.id === initialMatchId) ? initialMatchId : matches.length === 1 ? matches[0].id : '',
+    initialMatchId && matches.some((match) => match.id === initialMatchId) ? initialMatchId : matches[0]?.id ?? '',
   );
   const [invitingId, setInvitingId] = useState<string | null>(null);
   const [inviteMessage, setInviteMessage] = useState<{ text: string; isError: boolean } | null>(null);
@@ -130,9 +130,13 @@ export default function PlayersModal({ onClose, matches, initialMatchId }: Playe
                 </option>
               ))}
             </select>
-            {matchId && (
+            {matchId ? (
               <p className="text-xs text-navy-500">
                 Mostrando só quem está livre no horário dessa partida.
+              </p>
+            ) : (
+              <p className="text-xs font-semibold text-amber-800">
+                Escolha uma partida acima para aparecer o botão Convidar.
               </p>
             )}
           </div>

@@ -5,6 +5,7 @@ import ModalShell from '@/components/common/ModalShell';
 import type { CalendarRules } from '@/lib/calendarRules';
 import { formatCurrency, WEEKDAY_NAMES } from '@/lib/format';
 import { getBookableSlots, getDatesWithFreeSlots, getWeekdayOfDate, type BookableSlot } from '@/lib/matchSlots';
+import { inviteToMatch } from '@/services/friendService';
 import { createMatch, joinOwnMatch, MatchServiceError } from '@/services/matchService';
 import type { Court, Match } from '@/types/futgiro';
 
@@ -17,6 +18,8 @@ type CreateMatchModalProps = {
   organizerName: string;
   // The organizer's own card, shown when asking whether they will play.
   organizer: { avatarUrl: string | null; positions: string[] };
+  // Repeating a past match: same court, modality, spots and the same people (those with an account) are invited again.
+  template?: { courtId: string; modality: string; totalSpots: number; isPublic: boolean; inviteUserIds: string[] };
   onClose: () => void;
   // fixedSummary is set when the organizer also wants the time to be fixed every week (e.g. "toda segunda às 18:00 na Quadra").
   onSaved: (matchId: string, needsApproval: boolean, fixedSummary: string | null) => void;
@@ -54,18 +57,19 @@ export default function CreateMatchModal({
   userId,
   organizerName,
   organizer,
+  template,
   onClose,
   onSaved,
 }: CreateMatchModalProps) {
   const today = useMemo(getTodayParts, []);
   const [query, setQuery] = useState('');
-  const [courtId, setCourtId] = useState('');
+  const [courtId, setCourtId] = useState(template?.courtId ?? '');
   const [view, setView] = useState({ year: today.year, month: today.month });
   const [date, setDate] = useState('');
   const [slotKey, setSlotKey] = useState('');
-  const [modality, setModality] = useState(MODALITY_OPTIONS[0]);
-  const [totalSpots, setTotalSpots] = useState('12');
-  const [isPublic, setIsPublic] = useState(false);
+  const [modality, setModality] = useState(template?.modality ?? MODALITY_OPTIONS[0]);
+  const [totalSpots, setTotalSpots] = useState(String(template?.totalSpots ?? 12));
+  const [isPublic, setIsPublic] = useState(template?.isPublic ?? false);
   const [wantsFixed, setWantsFixed] = useState(false);
   const [willPlay, setWillPlay] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -146,6 +150,13 @@ export default function CreateMatchModal({
           await joinOwnMatch(matchId);
         } catch {
           // The match exists; the organizer can join from the match management.
+        }
+      }
+      if (template && template.inviteUserIds.length > 0) {
+        try {
+          await inviteToMatch(matchId, template.inviteUserIds);
+        } catch {
+          // The match exists; the people can be invited again from the Amigos tab.
         }
       }
       const weekday = WEEKDAY_NAMES[getWeekdayOfDate(date)].toLowerCase();

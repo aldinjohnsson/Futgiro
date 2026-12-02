@@ -8,9 +8,12 @@ import SideNav from '@/components/layout/SideNav';
 import CourtFormModal from '@/components/court/CourtFormModal';
 import CourtSlotsModal from '@/components/court/CourtSlotsModal';
 import AuthModal from '@/components/auth/AuthModal';
+import CompleteProfileModal from '@/components/auth/CompleteProfileModal';
 import CreateMatchModal from '@/components/match/CreateMatchModal';
 import RecurringTermModal from '@/components/match/RecurringTermModal';
 import MatchDetailModal from '@/components/match/MatchDetailModal';
+import EvaluateMatchModal from '@/components/feedback/EvaluateMatchModal';
+import PendingEvaluationBanner, { EVALUATE_EVENT } from '@/components/feedback/PendingEvaluationBanner';
 import MatchManageModal from '@/components/match/MatchManageModal';
 import AvailabilityDialog from '@/components/players/AvailabilityDialog';
 import InvitationPopup from '@/components/players/InvitationPopup';
@@ -24,6 +27,7 @@ import { useAppMode, type AppMode } from '@/hooks/useAppMode';
 import { useInvitations } from '@/hooks/useInvitations';
 import { useCalendarRules } from '@/hooks/useCalendarRules';
 import { useNotifications } from '@/hooks/useNotifications';
+import { usePendingEvaluations } from '@/hooks/usePendingEvaluations';
 import { useJoinRequests } from '@/hooks/useJoinRequests';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useMatches } from '@/hooks/useMatches';
@@ -31,6 +35,8 @@ import { findCourt, isMatchUpcoming } from '@/lib/format';
 import { formatMatchWhen, POSITION_OPTIONS, publicName } from '@/lib/profileOptions';
 import HomePage from '@/pages/HomePage';
 import MyFixedPage from '@/pages/MyFixedPage';
+import FriendsPage from '@/pages/FriendsPage';
+import PerformancePage from '@/pages/PerformancePage';
 import MatchesPage from '@/pages/MatchesPage';
 import ProfilePage from '@/pages/ProfilePage';
 import SchedulePage from '@/pages/SchedulePage';
@@ -46,7 +52,9 @@ type ToastState = {
 
 type CourtDialog = { kind: 'create' } | { kind: 'edit'; courtId: string } | { kind: 'slots'; courtId: string };
 
-type MatchDialog = { kind: 'create' } | { kind: 'detail' | 'manage'; matchId: string };
+type RepeatTemplate = { courtId: string; modality: string; totalSpots: number; isPublic: boolean; inviteUserIds: string[] };
+
+type MatchDialog = { kind: 'create'; template?: RepeatTemplate } | { kind: 'detail' | 'manage'; matchId: string };
 
 const UNAVAILABLE_MESSAGE = 'Esta função estará disponível em breve.';
 const NO_NOTIFICATIONS_MESSAGE = 'Você não tem notificações novas.';
@@ -71,6 +79,7 @@ function App() {
   const [courtDialog, setCourtDialog] = useState<CourtDialog | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [setupLater, setSetupLater] = useState(false);
   const [isPlayersOpen, setIsPlayersOpen] = useState(false);
   // Match preselected in the player search (the one just created).
   // Fixed-time request started right after creating a match (the term must be signed).
@@ -95,6 +104,8 @@ function App() {
   } = useMatches();
   useRealtimeRefresh(refreshMatches);
   const { rules, holidays, reload: reloadRules } = useCalendarRules();
+  const { pending: pendingEvaluations, reload: reloadPendingEvaluations } = usePendingEvaluations(userId, isEmailConfirmed);
+  const [evaluating, setEvaluating] = useState<{ matchId: string; title: string } | null>(null);
 
   // Creates the coming weeks of fixed bookings and asks court owners about upcoming holidays.
   useEffect(() => {
@@ -110,6 +121,21 @@ function App() {
 
   const showToast = useCallback((message: string) => setToast({ id: Date.now(), message }), []);
   const dismissToast = useCallback(() => setToast(null), []);
+
+  // Opens the evaluation of the match that closes first; used by the banner and by "Avaliar agora" buttons.
+  const openEvaluation = useCallback(() => {
+    const next = pendingEvaluations[0];
+    if (!next) return;
+    const court = courts.find((item) => item.id === next.courtId);
+    setIsInvitationsOpen(false);
+    setEvaluating({ matchId: next.matchId, title: `${court?.name ?? 'Quadra'} · ${formatMatchWhen(next.startsAt)}` });
+  }, [pendingEvaluations, courts]);
+
+  useEffect(() => {
+    const handler = () => openEvaluation();
+    window.addEventListener(EVALUATE_EVENT, handler);
+    return () => window.removeEventListener(EVALUATE_EVENT, handler);
+  }, [openEvaluation]);
 
   const {
     received: receivedInvitations,
@@ -407,6 +433,7 @@ function App() {
         />
 
         <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-6 lg:pb-16 lg:pt-10">
+          {pendingEvaluations.length > 0 && <PendingEvaluationBanner count={pendingEvaluations.length} onEvaluate={openEvaluation} />}
           {section === 'home' && (
             <HomePage
               courts={courts}
@@ -473,7 +500,29 @@ function App() {
               onManageMatch={(match) => setMatchDialog({ kind: 'manage', matchId: match.id })}
             />
           )}
-          {section === 'stats' && <StatsPage userId={userId} courts={courts} matches={visibleMatches} />}
+          {section === 'friends' && (
+            <FriendsPage
+              isSignedIn={Boolean(session)}
+              onLoginRequired={() => {
+                showToast(LOGIN_REQUIRED_MESSAGE);
+                setIsAuthOpen(true);
+              }}
+            />
+          )}
+          {section === 'stats' && (
+            <PerformancePage
+              userId={userId}
+              courts={courts}
+              myMatches={myMatches}
+              onLoginRequired={() => {
+                showToast(LOGIN_REQUIRED_MESSAGE);
+                setIsAuthOpen(true);
+              }}
+              onMatchesChanged={() => void reloadMatches()}
+            >
+              <StatsPage userId={userId} courts={courts} matches={visibleMatches} />
+            </PerformancePage>
+          )}
           {section === 'profile' && <ProfilePage profile={profile} />}
         </main>
       </div>
@@ -491,6 +540,7 @@ function App() {
             avatarUrl: profile?.avatarUrl ?? null,
             positions: (profile?.positions ?? []).map((value) => POSITION_OPTIONS.find((option) => option.value === value)?.label ?? value),
           }}
+          template={matchDialog.template}
           onClose={closeMatchDialog}
           onSaved={(matchId, needsApproval, fixedSummary) => void handleMatchCreated(matchId, needsApproval, fixedSummary)}
         />
@@ -524,6 +574,19 @@ function App() {
           court={dialogMatchCourt}
           role={dialogManageRole}
           viewerId={userId}
+          onRepeat={(past) => {
+            // Same data and the same people (only those with an account can be invited again).
+            setMatchDialog({
+              kind: 'create',
+              template: {
+                courtId: past.courtId,
+                modality: past.modality,
+                totalSpots: past.totalSpots,
+                isPublic: past.isPublic,
+                inviteUserIds: past.players.map((player) => player.userId).filter((id): id is string => Boolean(id) && id !== userId),
+              },
+            });
+          }}
           onClose={closeMatchDialog}
           onChanged={() => void reloadMatches()}
           onDeleted={handleMatchDeleted}
@@ -599,7 +662,7 @@ function App() {
         />
       )}
 
-      {invitationPopup && invitationPopup.length > 0 && !isInvitationsOpen && (
+      {invitationPopup && invitationPopup.length > 0 && !isInvitationsOpen && !evaluating && (
         <InvitationPopup
           invitations={invitationPopup}
           courts={courts}
@@ -615,7 +678,7 @@ function App() {
         />
       )}
 
-      {visibleJoinPopup && visibleJoinPopup.length > 0 && !isInvitationsOpen && !invitationPopup && (
+      {visibleJoinPopup && visibleJoinPopup.length > 0 && !isInvitationsOpen && !evaluating && !invitationPopup && (
         <JoinRequestPopup
           requests={visibleJoinPopup}
           courts={courts}
@@ -633,6 +696,24 @@ function App() {
       )}
 
       <NotificationsPopup items={notifications} onDismiss={(ids) => void dismissNotifications(ids)} />
+
+      {evaluating && (
+        <EvaluateMatchModal
+          matchId={evaluating.matchId}
+          title={evaluating.title}
+          onClose={() => setEvaluating(null)}
+          onDone={(earned) => {
+            setEvaluating(null);
+            showToast(earned > 0 ? `Avaliação enviada! +${earned} pontos de desconto.` : 'Avaliação enviada!');
+            void reloadPendingEvaluations();
+            void reloadMatches();
+          }}
+        />
+      )}
+
+      {profile && !profile.setupCompleted && !setupLater && (
+        <CompleteProfileModal profile={profile} onLater={() => setSetupLater(true)} />
+      )}
 
       {isAuthOpen && <AuthModal onClose={() => setIsAuthOpen(false)} />}
 
