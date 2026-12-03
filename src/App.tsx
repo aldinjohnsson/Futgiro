@@ -35,7 +35,10 @@ import { findCourt, isMatchUpcoming } from '@/lib/format';
 import { formatMatchWhen, POSITION_OPTIONS, publicName } from '@/lib/profileOptions';
 import HomePage from '@/pages/HomePage';
 import MyFixedPage from '@/pages/MyFixedPage';
+import ChampionshipsPage from '@/pages/ChampionshipsPage';
 import FriendsPage from '@/pages/FriendsPage';
+import TeamsPage from '@/pages/TeamsPage';
+import type { MatchTemplate } from '@/components/match/CreateMatchModal';
 import PerformancePage from '@/pages/PerformancePage';
 import MatchesPage from '@/pages/MatchesPage';
 import ProfilePage from '@/pages/ProfilePage';
@@ -52,9 +55,7 @@ type ToastState = {
 
 type CourtDialog = { kind: 'create' } | { kind: 'edit'; courtId: string } | { kind: 'slots'; courtId: string };
 
-type RepeatTemplate = { courtId: string; modality: string; totalSpots: number; isPublic: boolean; inviteUserIds: string[] };
-
-type MatchDialog = { kind: 'create'; template?: RepeatTemplate } | { kind: 'detail' | 'manage'; matchId: string };
+type MatchDialog = { kind: 'create'; template?: MatchTemplate } | { kind: 'detail' | 'manage'; matchId: string };
 
 const UNAVAILABLE_MESSAGE = 'Esta função estará disponível em breve.';
 const NO_NOTIFICATIONS_MESSAGE = 'Você não tem notificações novas.';
@@ -449,6 +450,8 @@ function App() {
               onSearchMatches={() => navigate('matches')}
               onShortcut={handleShortcut}
               onViewAllMatches={() => navigate('matches')}
+              isSignedIn={Boolean(session)}
+              onViewChampionships={() => navigate('championships')}
               onRetryCourts={() => void reloadCourts()}
               onCreateCourt={openCreateCourt}
               canManageCourt={canManageCourt}
@@ -503,6 +506,29 @@ function App() {
           {section === 'friends' && (
             <FriendsPage
               isSignedIn={Boolean(session)}
+              viewerId={userId}
+              onCreateMatch={(template) => setMatchDialog({ kind: 'create', template })}
+              onLoginRequired={() => {
+                showToast(LOGIN_REQUIRED_MESSAGE);
+                setIsAuthOpen(true);
+              }}
+            />
+          )}
+          {section === 'teams' && (
+            <TeamsPage
+              isSignedIn={Boolean(session)}
+              viewerId={userId}
+              onCreateMatch={(template) => setMatchDialog({ kind: 'create', template })}
+              onLoginRequired={() => {
+                showToast(LOGIN_REQUIRED_MESSAGE);
+                setIsAuthOpen(true);
+              }}
+            />
+          )}
+          {section === 'championships' && (
+            <ChampionshipsPage
+              isSignedIn={Boolean(session)}
+              viewerId={userId}
               onLoginRequired={() => {
                 showToast(LOGIN_REQUIRED_MESSAGE);
                 setIsAuthOpen(true);

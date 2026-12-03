@@ -6,8 +6,20 @@ import type { CalendarRules } from '@/lib/calendarRules';
 import { formatCurrency, WEEKDAY_NAMES } from '@/lib/format';
 import { getBookableSlots, getDatesWithFreeSlots, getWeekdayOfDate, type BookableSlot } from '@/lib/matchSlots';
 import { inviteToMatch } from '@/services/friendService';
+import { challengeTeam } from '@/services/teamService';
 import { createMatch, joinOwnMatch, MatchServiceError } from '@/services/matchService';
 import type { Court, Match } from '@/types/futgiro';
+
+// Data a new match can start from: a past match being repeated, or a team being brought to a match.
+// Empty modality / zero spots mean "use the defaults". `challenge` also challenges another team.
+export type MatchTemplate = {
+  courtId: string;
+  modality: string;
+  totalSpots: number;
+  isPublic: boolean;
+  inviteUserIds: string[];
+  challenge?: { myTeamId: string; otherTeamId: string; otherTeamName: string };
+};
 
 type CreateMatchModalProps = {
   courts: Court[];
@@ -19,7 +31,7 @@ type CreateMatchModalProps = {
   // The organizer's own card, shown when asking whether they will play.
   organizer: { avatarUrl: string | null; positions: string[] };
   // Repeating a past match: same court, modality, spots and the same people (those with an account) are invited again.
-  template?: { courtId: string; modality: string; totalSpots: number; isPublic: boolean; inviteUserIds: string[] };
+  template?: MatchTemplate;
   onClose: () => void;
   // fixedSummary is set when the organizer also wants the time to be fixed every week (e.g. "toda segunda às 18:00 na Quadra").
   onSaved: (matchId: string, needsApproval: boolean, fixedSummary: string | null) => void;
@@ -67,8 +79,8 @@ export default function CreateMatchModal({
   const [view, setView] = useState({ year: today.year, month: today.month });
   const [date, setDate] = useState('');
   const [slotKey, setSlotKey] = useState('');
-  const [modality, setModality] = useState(template?.modality ?? MODALITY_OPTIONS[0]);
-  const [totalSpots, setTotalSpots] = useState(String(template?.totalSpots ?? 12));
+  const [modality, setModality] = useState(template?.modality || MODALITY_OPTIONS[0]);
+  const [totalSpots, setTotalSpots] = useState(String(template?.totalSpots || 12));
   const [isPublic, setIsPublic] = useState(template?.isPublic ?? false);
   const [wantsFixed, setWantsFixed] = useState(false);
   const [willPlay, setWillPlay] = useState<boolean | null>(null);
@@ -159,6 +171,13 @@ export default function CreateMatchModal({
           // The match exists; the people can be invited again from the Amigos tab.
         }
       }
+      if (template?.challenge) {
+        try {
+          await challengeTeam(matchId, template.challenge.myTeamId, template.challenge.otherTeamId);
+        } catch {
+          // The match exists; the challenge can be sent again from the Amigos tab of the match.
+        }
+      }
       const weekday = WEEKDAY_NAMES[getWeekdayOfDate(date)].toLowerCase();
       onSaved(matchId, needsApproval, wantsFixed ? `toda ${weekday} às ${selectedSlot.time} na ${selectedCourt.name}` : null);
     } catch (caught) {
@@ -187,6 +206,16 @@ export default function CreateMatchModal({
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-6 overflow-y-auto p-5 sm:p-6" noValidate>
+        {template?.challenge && (
+          <p className="rounded-xl bg-navy-900 px-4 py-3 text-sm font-bold text-white">
+            Desafio: seu time contra o {template.challenge.otherTeamName}. Escolha a quadra e o horário; o capitão do outro time precisa aceitar.
+          </p>
+        )}
+        {template && !template.challenge && template.inviteUserIds.length > 0 && template.courtId === '' && (
+          <p className="rounded-xl bg-pitch-50 px-4 py-3 text-sm font-bold text-pitch-900">
+            O time inteiro ({template.inviteUserIds.length} jogadores) será convidado para esta partida.
+          </p>
+        )}
         <section className="flex flex-col gap-3" aria-label="Quadra">
           <h3 className="text-sm font-bold text-navy-800">1. Quadra</h3>
           {selectedCourt ? (

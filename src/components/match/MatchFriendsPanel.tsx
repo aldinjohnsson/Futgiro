@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Clock, Loader2, Repeat, Send, UserCheck, Users } from 'lucide-react';
 import PersonAvatar from '@/components/friends/PersonAvatar';
+import MatchTeamsSection from '@/components/match/MatchTeamsSection';
 import PersonProfileModal from '@/components/friends/PersonProfileModal';
 import {
   fetchFriendships,
@@ -210,6 +211,8 @@ export default function MatchFriendsPanel({ match, onChanged }: MatchFriendsPane
           Convidar selecionados{selected.size > 0 ? ` (${selected.size})` : ''}
         </button>
       )}
+
+      <MatchTeamsSection matchId={match.id} isPast={isPast} onChanged={() => { void load(); onChanged(); }} />
 
       {opened && <PersonProfileModal person={opened} onClose={() => setOpened(null)} onChanged={() => void load()} />}
     </div>

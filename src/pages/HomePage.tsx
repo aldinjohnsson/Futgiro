@@ -2,6 +2,7 @@ import { ArrowRight, Loader2, Plus } from 'lucide-react';
 import type { CalendarRules } from '@/lib/calendarRules';
 import CourtCard from '@/components/home/CourtCard';
 import HeroBanner from '@/components/home/HeroBanner';
+import OpenChampionships from '@/components/home/OpenChampionships';
 import MatchCard from '@/components/home/MatchCard';
 import QuickActions, { type ShortcutId } from '@/components/home/QuickActions';
 import { findCourt, isMatchUpcoming } from '@/lib/format';
@@ -22,6 +23,8 @@ type HomePageProps = {
   onSearchMatches: () => void;
   onShortcut: (id: ShortcutId) => void;
   onViewAllMatches: () => void;
+  isSignedIn: boolean;
+  onViewChampionships: () => void;
   onRetryCourts: () => void;
   onCreateCourt: () => void;
   onEditCourt: (court: Court) => void;
@@ -43,6 +46,8 @@ export default function HomePage({
   onSearchMatches,
   onShortcut,
   onViewAllMatches,
+  isSignedIn,
+  onViewChampionships,
   onRetryCourts,
   onCreateCourt,
   onEditCourt,
@@ -56,6 +61,8 @@ export default function HomePage({
       <HeroBanner onSearchMatches={onSearchMatches} />
 
       <QuickActions onAction={onShortcut} />
+
+      <OpenChampionships isSignedIn={isSignedIn} onViewAll={onViewChampionships} />
 
       <section aria-labelledby="featured-matches-title" className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">

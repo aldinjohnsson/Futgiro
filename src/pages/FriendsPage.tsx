@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, Loader2, Search, UserPlus, Users, X } from 'lucide-react';
 import { INPUT_CLASS } from '@/components/common/FormField';
 import PersonCard from '@/components/friends/PersonCard';
+import type { MatchTemplate } from '@/components/match/CreateMatchModal';
 import PersonProfileModal from '@/components/friends/PersonProfileModal';
 import {
   fetchFriendships,
@@ -14,6 +15,8 @@ import {
 
 type FriendsPageProps = {
   isSignedIn: boolean;
+  viewerId: string | null;
+  onCreateMatch: (template: MatchTemplate) => void;
   onLoginRequired: () => void;
 };
 
@@ -21,7 +24,7 @@ type Tab = 'friends' | 'requests' | 'search';
 
 const POLL_MS = 30_000;
 
-export default function FriendsPage({ isSignedIn, onLoginRequired }: FriendsPageProps) {
+export default function FriendsPage({ isSignedIn, viewerId, onCreateMatch, onLoginRequired }: FriendsPageProps) {
   const [tab, setTab] = useState<Tab>('friends');
   const [list, setList] = useState<Person[]>([]);
   const [isLoading, setIsLoading] = useState(isSignedIn);
@@ -120,7 +123,7 @@ export default function FriendsPage({ isSignedIn, onLoginRequired }: FriendsPage
       <h1 id="friends-title" className="text-2xl font-extrabold text-navy-900">Amigos</h1>
       <p className="mt-1 text-sm text-navy-600">Faça amizades, veja o perfil e as estatísticas e chame para as suas partidas.</p>
 
-      <div role="tablist" className="mt-4 flex gap-2 border-b border-navy-100">
+      <div role="tablist" className="mt-4 flex gap-1 overflow-x-auto border-b border-navy-100">
         {tabs.map((item) => (
           <button
             key={item.id}
@@ -128,7 +131,7 @@ export default function FriendsPage({ isSignedIn, onLoginRequired }: FriendsPage
             role="tab"
             aria-selected={tab === item.id}
             onClick={() => setTab(item.id)}
-            className={`-mb-px border-b-2 px-3 pb-3 text-sm font-bold ${
+            className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-3 text-sm font-bold ${
               tab === item.id ? 'border-pitch-600 text-navy-900' : 'border-transparent text-navy-500 hover:text-navy-800'
             }`}
           >
